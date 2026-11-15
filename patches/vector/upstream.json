@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/JingMatrix/Vector.git",
+  "commit": "ddeed8ca1ffedfaba7f4341b911089906862d5c4",
+  "license": "GPL-3.0",
+  "patches": [
+    "0001-dynascope-integration.patch"
+  ]
+}

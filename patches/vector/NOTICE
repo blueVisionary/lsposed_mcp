@@ -1,0 +1,7 @@
+Vector upstream: https://github.com/JingMatrix/Vector
+Base commit: ddeed8ca1ffedfaba7f4341b911089906862d5c4
+
+The integration patch modifies Vector and is distributed under its upstream
+GNU General Public License version 3. See LICENSE in this directory.
+The patch contains only changes relative to the pinned upstream commit.
+Retrieve upstream source and apply it with python3 tools/prepare_vector.py.

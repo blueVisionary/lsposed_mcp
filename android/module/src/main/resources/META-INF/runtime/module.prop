@@ -1,0 +1,3 @@
+targetApiVersion=102
+minApiVersion=102
+description=DynaScope dynamic analysis module

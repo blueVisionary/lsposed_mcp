@@ -1,0 +1,698 @@
+diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/Cli.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/Cli.kt
+index 8786ab82..af834419 100644
+--- a/daemon/src/main/kotlin/org/matrix/vector/daemon/Cli.kt
++++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/Cli.kt
+@@ -280,6 +280,29 @@ class ModulesCommand {
+ class ScopeCommand {
+   @ParentCommand lateinit var parent: Cli
+ 
++  @Command(name = "effective", description = ["Check whether a module is in the live process scope"])
++  fun effective(
++      @Parameters(index = "0") modulePkg: String,
++      @Parameters(index = "1") processName: String,
++      @Parameters(index = "2") uid: Int
++  ): Int {
++    val req =
++        CliRequest(
++            command = "scope",
++            action = "effective",
++            targets = listOf(modulePkg, processName, uid.toString()))
++    return OutputFormatter.print(VectorIPC.transmit(req), parent.json)
++  }
++
++  @Command(name = "add-atomic", description = ["Add apps to a module scope without replacing it"])
++  fun addAtomic(
++      @Parameters(index = "0") modulePkg: String,
++      @Parameters(index = "1..*") apps: List<String>
++  ): Int {
++    val req = CliRequest(command = "scope", action = "add-atomic", targets = listOf(modulePkg) + apps)
++    return OutputFormatter.print(VectorIPC.transmit(req), parent.json)
++  }
++
+   @Command(name = "ls", description = ["List apps in a module's scope"])
+   fun ls(@Parameters(index = "0", paramLabel = "MODULE_PKG") modulePkg: String): Int {
+     val req = CliRequest(command = "scope", action = "ls", targets = listOf(modulePkg))
+diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt
+index b79aa118..a5143a29 100644
+--- a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt
++++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt
+@@ -173,7 +173,7 @@ object ConfigCache {
+       ModuleDatabase.enabledModuleRows().forEach { row ->
+         val pkgName = row.packageName
+         var apkPath = row.apkPath
+-        if (pkgName == "lspd") return@forEach
++        if (pkgName != "io.github.dynascope.module") return@forEach
+ 
+         val oldModule = oldState.modules[pkgName]
+ 
+@@ -500,6 +500,7 @@ object ConfigCache {
+     ModuleDatabase.systemServerModuleRows().forEach { row ->
+           run {
+             val pkgName = row.packageName
++            if (pkgName != "io.github.dynascope.module") return@forEach
+             // A row with no recorded path has never been resolved; the rebuild will fill it in,
+             // and injecting from a null path is not something to attempt in the meantime.
+             val apkPath = row.apkPath ?: return@forEach
+@@ -585,7 +586,7 @@ object ConfigCache {
+     return apks.firstOrNull { apk ->
+       runCatching {
+             java.util.zip.ZipFile(apk).use { zip ->
+-              zip.getEntry("META-INF/xposed/java_init.list") != null ||
++              zip.getEntry("META-INF/runtime/java_init.list") != null ||
+                   zip.getEntry("assets/xposed_init") != null
+             }
+           }
+diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/DaemonState.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/DaemonState.kt
+index fe4a4e5e..26bed025 100644
+--- a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/DaemonState.kt
++++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/DaemonState.kt
+@@ -2,7 +2,6 @@ package org.matrix.vector.daemon.data
+ 
+ import java.nio.file.Path
+ import org.matrix.vector.ipc.LoadedModule
+-import org.matrix.vector.daemon.BuildConfig
+ 
+ data class ProcessScope(val processName: String, val uid: Int)
+ 
+@@ -12,7 +11,7 @@ data class ProcessScope(val processName: String, val uid: Int)
+  */
+ data class DaemonState(
+     // State non configurable for users
+-    val isDexObfuscateEnabled: Boolean = !BuildConfig.DEBUG,
++    val isDexObfuscateEnabled: Boolean = true,
+     // States initialized after system services are ready
+     val isCacheReady: Boolean = false,
+     val managerUid: Int = -1,
+diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/FileSystem.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/FileSystem.kt
+index b4479fd9..1dceb09f 100644
+--- a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/FileSystem.kt
++++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/FileSystem.kt
+@@ -243,13 +243,13 @@ object FileSystem {
+             ZipFile(File(apkPath)).use { zip ->
+               val props =
+                   Properties().apply {
+-                    zip.getEntry("META-INF/xposed/module.prop")?.let { entry ->
++                    zip.getEntry("META-INF/runtime/module.prop")?.let { entry ->
+                       runCatching { zip.getInputStream(entry).use { load(it) } }
+                     }
+                   }
+               if (!props.getProperty("staticScope").toBoolean()) return@use null
+               val claimed =
+-                  zip.getEntry("META-INF/xposed/scope.list")?.let { entry ->
++                  zip.getEntry("META-INF/runtime/scope.list")?.let { entry ->
+                     zip.getInputStream(entry).bufferedReader().useLines { lines ->
+                       lines.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                     }
+@@ -293,7 +293,7 @@ object FileSystem {
+             // app already reads the same file with Properties.load.
+             val props =
+                 Properties().apply {
+-                  zip.getEntry("META-INF/xposed/module.prop")?.let { entry ->
++                  zip.getEntry("META-INF/runtime/module.prop")?.let { entry ->
+                     // Properties.load rejects a malformed \uXXXX escape, which the old hand-rolled
+                     // parser tolerated. Keep that tolerance: a bad module.prop must not make the
+                     // APK unloadable, not least because a legacy module is selected by
+@@ -338,8 +338,8 @@ object FileSystem {
+             when (strategy) {
+               "MODERN" -> {
+                 isLegacy = false
+-                readList("META-INF/xposed/java_init.list", moduleClassNames)
+-                readList("META-INF/xposed/native_init.list", moduleLibraryNames)
++                readList("META-INF/runtime/java_init.list", moduleClassNames)
++                readList("META-INF/runtime/native_init.list", moduleLibraryNames)
+               }
+               "LEGACY" -> {
+                 isLegacy = true
+diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ModuleDatabase.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ModuleDatabase.kt
+index 914317aa..45687de7 100644
+--- a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ModuleDatabase.kt
++++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ModuleDatabase.kt
+@@ -325,6 +325,31 @@ object ModuleDatabase {
+     return true
+   }
+ 
++  fun addModuleScope(packageName: String, appPackageName: String, userId: Int): Boolean {
++    if (packageName == "lspd" || appPackageName.isBlank()) return false
++    ConfigCache.staticScopeOf(packageName)?.let { claimed ->
++      if (!claimed.contains(appPackageName)) return false
++    }
++    if (!enableModule(packageName)) return false
++    val db = dbHelper.writableDatabase
++    return runCatching {
++          val mid =
++              db.compileStatement("SELECT mid FROM modules WHERE module_pkg_name = ?")
++                  .apply { bindString(1, packageName) }
++                  .simpleQueryForLong()
++          val values = ContentValues().apply {
++            put("mid", mid)
++            put("app_pkg_name", appPackageName)
++            put("user_id", if (appPackageName == "system") 0 else userId)
++          }
++          db.insertWithOnConflict("scope", null, values, SQLiteDatabase.CONFLICT_IGNORE)
++          ConfigCache.requestCacheUpdate()
++          true
++        }
++        .onFailure { Log.e(TAG, "Failed to add scope", it) }
++        .getOrDefault(false)
++  }
++
+   /**
+    * Drops every scope row of [packageName] outside [claimed]. Called from within a cache update, so
+    * it deliberately does not ask for another one.
+diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/CliHandler.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/CliHandler.kt
+index ffedb0e9..f94d207a 100644
+--- a/daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/CliHandler.kt
++++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/CliHandler.kt
+@@ -117,6 +117,18 @@ object CliHandler {
+     }
+ 
+     return when (request.action) {
++      "effective" -> {
++        if (apps.size != 2) throw IllegalArgumentException("Process name and UID required.")
++        val uid = apps[1].toIntOrNull() ?: throw IllegalArgumentException("Invalid UID.")
++        mapOf(
++            "MODULE" to modulePkg,
++            "PROCESS" to apps[0],
++            "UID" to uid,
++            "CACHE_READY" to ConfigCache.state.isCacheReady,
++            "EFFECTIVE" to
++                ConfigCache.getModulesForProcess(apps[0], uid)
++                    .any { it.packageName == modulePkg })
++      }
+       "ls" -> {
+         val scope =
+             ModuleDatabase.getModuleScope(modulePkg)
+@@ -143,6 +155,17 @@ object CliHandler {
+         ModuleDatabase.setModuleScope(modulePkg, scope)
+         "Successfully appended ${apps.size} apps to $modulePkg scope."
+       }
++      "add-atomic" -> {
++        if (apps.isEmpty()) throw IllegalArgumentException("No target apps provided.")
++        rejectBeyondStaticScope(apps)
++        val failed = apps.filterNot { appStr ->
++          val parts = appStr.split("/")
++          val user = parts.getOrNull(1)?.toIntOrNull() ?: 0
++          ModuleDatabase.addModuleScope(modulePkg, parts[0], user)
++        }
++        if (failed.isNotEmpty()) throw IllegalStateException("Cannot add: ${failed.joinToString()}")
++        "Successfully added ${apps.size} apps to $modulePkg scope."
++      }
+       "set" -> {
+         if (apps.isEmpty())
+             throw IllegalArgumentException("No target apps provided for scope overwrite.")
+diff --git a/hiddenapi/stubs/src/main/java/xposed/dummy/XResourcesSuperClass.java b/hiddenapi/stubs/src/main/java/dev/runtime/compat/ResourceBase.java
+similarity index 66%
+rename from hiddenapi/stubs/src/main/java/xposed/dummy/XResourcesSuperClass.java
+rename to hiddenapi/stubs/src/main/java/dev/runtime/compat/ResourceBase.java
+index 16f38f30..d82afdc7 100644
+--- a/hiddenapi/stubs/src/main/java/xposed/dummy/XResourcesSuperClass.java
++++ b/hiddenapi/stubs/src/main/java/dev/runtime/compat/ResourceBase.java
+@@ -1,4 +1,4 @@
+-package xposed.dummy;
++package dev.runtime.compat;
+ 
+ import android.content.res.Resources;
+ 
+@@ -7,17 +7,17 @@ import android.content.res.Resources;
+  *
+  * This implementation isn't included in the .dex file. Instead, it's created on the device.
+  * Usually, it will extend Resources, but some ROMs use their own Resources subclass.
+- * In that case, XResourcesSuperClass will extend the ROM's subclass in an attempt to increase
++ * In that case, ResourceBase will extend the ROM's subclass in an attempt to increase
+  * compatibility.
+  */
+-public class XResourcesSuperClass extends Resources {
++public class ResourceBase extends Resources {
+ 	/** Dummy, will never be called (objects are transferred to this class only). */
+-	protected XResourcesSuperClass() {
++	protected ResourceBase() {
+ 		super(null, null, null);
+ 		throw new UnsupportedOperationException();
+ 	}
+ 
+-	protected XResourcesSuperClass(ClassLoader classLoader) {
++	protected ResourceBase(ClassLoader classLoader) {
+ 		super(classLoader);
+ 		throw new UnsupportedOperationException();
+ 	}
+diff --git a/hiddenapi/stubs/src/main/java/xposed/dummy/XTypedArraySuperClass.java b/hiddenapi/stubs/src/main/java/dev/runtime/compat/TypedArrayBase.java
+similarity index 68%
+rename from hiddenapi/stubs/src/main/java/xposed/dummy/XTypedArraySuperClass.java
+rename to hiddenapi/stubs/src/main/java/dev/runtime/compat/TypedArrayBase.java
+index cefd760b..cb860b92 100644
+--- a/hiddenapi/stubs/src/main/java/xposed/dummy/XTypedArraySuperClass.java
++++ b/hiddenapi/stubs/src/main/java/dev/runtime/compat/TypedArrayBase.java
+@@ -1,4 +1,4 @@
+-package xposed.dummy;
++package dev.runtime.compat;
+ 
+ import android.content.res.Resources;
+ import android.content.res.TypedArray;
+@@ -8,12 +8,12 @@ import android.content.res.TypedArray;
+  *
+  * This implementation isn't included in the .dex file. Instead, it's created on the device.
+  * Usually, it will extend TypedArray, but some ROMs use their own TypedArray subclass.
+- * In that case, XTypedArraySuperClass will extend the ROM's subclass in an attempt to increase
++ * In that case, TypedArrayBase will extend the ROM's subclass in an attempt to increase
+  * compatibility.
+  */
+-public class XTypedArraySuperClass extends TypedArray {
++public class TypedArrayBase extends TypedArray {
+ 	/** Dummy, will never be called (objects are transferred to this class only). */
+-	protected XTypedArraySuperClass(Resources resources) {
++	protected TypedArrayBase(Resources resources) {
+ 		super(resources);
+ 		throw new UnsupportedOperationException();
+ 	}
+diff --git a/legacy/README.md b/legacy/README.md
+index d41b2aab..f41b9bc5 100644
+--- a/legacy/README.md
++++ b/legacy/README.md
+@@ -80,7 +80,7 @@ To intercept resource queries, the system replaces the default OS-provided `Reso
+ 
+ To intercept resource queries effectively, the framework must replace the OS-provided resource instances with `XResources` and `XTypedArray`. However, hardcoding `XResources` to inherit directly from the base AOSP `Resources` class would result in fatal `ClassCastException` aborts when the heavily modified OEM framework attempts to cast the injected object back to its expected proprietary type. To resolve this runtime polymorphism requirement without triggering `ClassNotFoundException` during initial loading, the framework dynamically generates an intermediate class hierarchy.
+ 
+-During initialization, `XposedBridge.initXResources` within the `legacy` module inspects the exact runtime class of the system resources and typed arrays. It then invokes the `native` bridge `ResourcesHook.makeInheritable` to strip the final modifier from these OEM classes at the ART level, ensuring they can be subclassed. Subsequently, it invokes `ResourcesHook.buildDummyClassLoader`. The `native` implementation utilizes the `dex_builder` library to construct a DEX file directly within a memory buffer. It generates dummy classes named `xposed.dummy.XResourcesSuperClass` and `xposed.dummy.XTypedArraySuperClass`, dynamically setting their superclasses to the exact OEM classes detected earlier. This memory buffer is then loaded into the runtime via `dalvik.system.InMemoryDexClassLoader`. Finally, the `legacy` module manipulates the parent chain of its own classloader by overriding the parent field to point to the in-memory dummy classloader. At compile time, `XResources` is declared as extending the `XResourcesSuperClass` stub. At runtime, when Dalvik/ART resolves `XResources`, the manipulated classloader chain provides the dynamically generated dummy class. This mechanism guarantees that `XResources` safely inherits all OEM-specific methods and fields, successfully passing any internal type checks performed by the vendor framework.
++During initialization, `XposedBridge.initXResources` within the `legacy` module inspects the exact runtime class of the system resources and typed arrays. It then invokes the `native` bridge `ResourcesHook.makeInheritable` to strip the final modifier from these OEM classes at the ART level, ensuring they can be subclassed. Subsequently, it invokes `ResourcesHook.buildDummyClassLoader`. The `native` implementation utilizes the `dex_builder` library to construct a DEX file directly within a memory buffer. It generates dummy classes named `dev.runtime.compat.ResourceBase` and `dev.runtime.compat.TypedArrayBase`, dynamically setting their superclasses to the exact OEM classes detected earlier. This memory buffer is then loaded into the runtime via `dalvik.system.InMemoryDexClassLoader`. Finally, the `legacy` module manipulates the parent chain of its own classloader by overriding the parent field to point to the in-memory dummy classloader. At compile time, `XResources` is declared as extending the `ResourceBase` stub. At runtime, when Dalvik/ART resolves `XResources`, the manipulated classloader chain provides the dynamically generated dummy class. This mechanism guarantees that `XResources` safely inherits all OEM-specific methods and fields, successfully passing any internal type checks performed by the vendor framework.
+ 
+ On Lenovo ZUI devices, the OEM modified the `obtainTypedArray` implementation to query the device configuration from `android.app.ActivityThread.sCurrentActivityThread`. Accessing this field during Zygote startup returns null, resulting in a fatal `NullPointerException` that crashes the boot process. The legacy module circumvents this by reflecting an empty, uninitialized `ActivityThread` object, injecting it into the static `sCurrentActivityThread` field, invoking `obtainTypedArray`, and immediately nullifying the field in a finally block.
+ 
+diff --git a/legacy/consumer-rules.pro b/legacy/consumer-rules.pro
+index 2698c9b5..0a85e158 100644
+--- a/legacy/consumer-rules.pro
++++ b/legacy/consumer-rules.pro
+@@ -8,7 +8,7 @@
+ -keep class android.** { *; }
+ -keep class de.robv.android.xposed.** { *; }
+ 
+-# The in-memory built class xposed.dummy.XResourcesSuperClass exists only on the device, so the
++# The in-memory built resource base exists only on the device, so the
+ # class below is a deliberate split: it isolates the reference to XResources from its owner, which
+ # would otherwise be verified long before that super class exists.
+ -keepclassmembers class org.matrix.vector.legacy.LegacyDelegateImpl$ResourceProxy { *; }
+diff --git a/legacy/src/main/java/android/content/res/XResources.java b/legacy/src/main/java/android/content/res/XResources.java
+index 2a5850eb..f8ed0d56 100644
+--- a/legacy/src/main/java/android/content/res/XResources.java
++++ b/legacy/src/main/java/android/content/res/XResources.java
+@@ -47,8 +47,8 @@ import de.robv.android.xposed.XposedInit;
+ import de.robv.android.xposed.callbacks.XC_LayoutInflated;
+ import de.robv.android.xposed.callbacks.XC_LayoutInflated.LayoutInflatedParam;
+ import de.robv.android.xposed.callbacks.XCallback;
+-import xposed.dummy.XResourcesSuperClass;
+-import xposed.dummy.XTypedArraySuperClass;
++import dev.runtime.compat.ResourceBase;
++import dev.runtime.compat.TypedArrayBase;
+ 
+ /**
+  * {@link android.content.res.Resources} subclass that allows replacing individual resources.
+@@ -58,7 +58,7 @@ import xposed.dummy.XTypedArraySuperClass;
+  * be set using the methods made available via the API methods in this class.
+  */
+ @SuppressWarnings("JniMissingFunction")
+-public class XResources extends XResourcesSuperClass {
++public class XResources extends ResourceBase {
+ 	private static final SparseArray<HashMap<String, Object>> sReplacements = new SparseArray<>();
+ 	private static final SparseArray<HashMap<String, ResourceNames>> sResourceNames = new SparseArray<>();
+ 
+@@ -115,7 +115,7 @@ public class XResources extends XResourcesSuperClass {
+ 	 * `ThreadLocal` overriding `initialValue`, would each add a class that names `XResources`, and
+ 	 * this class may not be named by classes it does not control.
+ 	 *
+-	 * The reason is its super class. {@link xposed.dummy.XResourcesSuperClass} is in no dex; it is
++	 * The reason is its super class. {@link dev.runtime.compat.ResourceBase} is in no dex; it is
+ 	 * generated at runtime, because it has to inherit from whichever `Resources` subclass the
+ 	 * platform actually provides. A type whose super class does not yet exist cannot be resolved,
+ 	 * and a resolution failure is remembered: the runtime marks the class erroneous and re-throws
+@@ -1300,7 +1300,7 @@ public class XResources extends XResourcesSuperClass {
+ 	 * Mainly used when inflating layouts.
+ 	 * @hide
+ 	 */
+-	public static class XTypedArray extends XTypedArraySuperClass {
++	public static class XTypedArray extends TypedArrayBase {
+ 
+         public XTypedArray(Resources resources) {
+             super(resources);
+diff --git a/legacy/src/main/java/de/robv/android/xposed/XposedBridge.java b/legacy/src/main/java/de/robv/android/xposed/XposedBridge.java
+index d2c37bd0..6aafb198 100644
+--- a/legacy/src/main/java/de/robv/android/xposed/XposedBridge.java
++++ b/legacy/src/main/java/de/robv/android/xposed/XposedBridge.java
+@@ -101,8 +101,8 @@ public final class XposedBridge {
+             ClassLoader myCL = XposedBridge.class.getClassLoader();
+             assert myCL != null;
+             dummyClassLoader = ResourcesHook.buildDummyClassLoader(myCL.getParent(), resClass.getName(), taClass.getName());
+-            dummyClassLoader.loadClass("xposed.dummy.XResourcesSuperClass");
+-            dummyClassLoader.loadClass("xposed.dummy.XTypedArraySuperClass");
++            dummyClassLoader.loadClass("dev.runtime.compat.ResourceBase");
++            dummyClassLoader.loadClass("dev.runtime.compat.TypedArrayBase");
+             XposedHelpers.setObjectField(myCL, "parent", dummyClassLoader);
+         } catch (Throwable throwable) {
+             XposedBridge.log(throwable);
+diff --git a/manager-ui/src/main/kotlin/org/matrix/vector/ui/module/ModuleDetection.kt b/manager-ui/src/main/kotlin/org/matrix/vector/ui/module/ModuleDetection.kt
+index 539a5166..b746bcab 100644
+--- a/manager-ui/src/main/kotlin/org/matrix/vector/ui/module/ModuleDetection.kt
++++ b/manager-ui/src/main/kotlin/org/matrix/vector/ui/module/ModuleDetection.kt
+@@ -52,9 +52,9 @@ object ModuleDetection {
+ 
+     private const val TAG = "ModuleDetection"
+ 
+-    private const val MODERN_ENTRY = "META-INF/xposed/java_init.list"
+-    private const val SCOPE_ENTRY = "META-INF/xposed/scope.list"
+-    private const val MODULE_PROP = "META-INF/xposed/module.prop"
++    private const val MODERN_ENTRY = "META-INF/runtime/java_init.list"
++    private const val SCOPE_ENTRY = "META-INF/runtime/scope.list"
++    private const val MODULE_PROP = "META-INF/runtime/module.prop"
+     private const val LEGACY_MIN_VERSION = "xposedminversion"
+     private const val LEGACY_SCOPE = "xposedscope"
+     private const val LEGACY_DESCRIPTION = "xposeddescription"
+diff --git a/native/include/jni/resources_hook.h b/native/include/jni/resources_hook.h
+index 5d2bfb1a..5af766c1 100644
+--- a/native/include/jni/resources_hook.h
++++ b/native/include/jni/resources_hook.h
+@@ -5,8 +5,8 @@
+ namespace vector::native::jni {
+ 
+ /**
+- * Builds an InMemoryDexClassLoader that defines xposed.dummy.XResourcesSuperClass (extending
+- * res_super) and xposed.dummy.XTypedArraySuperClass (extending ta_super), delegating to parent.
++ * Builds an InMemoryDexClassLoader that defines the resource and typed array compatibility
++ * bases, delegating to parent.
+  * Returns a new local reference, or nullptr on failure.
+  *
+  * Exposed so an injector that constructs the framework class loader itself can install this loader
+diff --git a/native/src/jni/hook_bridge.cpp b/native/src/jni/hook_bridge.cpp
+index d9f074ca..63427478 100644
+--- a/native/src/jni/hook_bridge.cpp
++++ b/native/src/jni/hook_bridge.cpp
+@@ -922,51 +922,6 @@ VECTOR_DEF_NATIVE_METHOD(jobjectArray, HookBridge, callbackSnapshot, jclass call
+     return res;
+ }
+ 
+-/**
+- * @brief The class name prefixes of the legacy Xposed API as this process will be asked for them.
+- *
+- * API 102 forbids a module that targets it from calling the legacy API, and the only place that can
+- * be enforced is the module class loader - which is handed a name. A literal "de.robv.android.xposed"
+- * is not that name: the daemon rewrites those prefixes in the framework dex and in every module dex
+- * when dex obfuscation is on, so the name a module asks for is a different random string on every
+- * boot. Resolving them through the same map the rest of the framework uses is what makes the guard
+- * hold in both configurations.
+- *
+- * The one entry is the one package the spec names. The obfuscation table also covers
+- * AndroidAppHelper and the XResources / XModuleResources family, and guarding those too was the
+- * wider reading of the same sentence - but the interface says "legacy {@code de.robv.android.xposed}
+- * APIs" and names nothing else, and API 102 offers no resource API of its own, so the wider reading
+- * left a module targeting it with no way to touch resources at all.
+- */
+-VECTOR_DEF_NATIVE_METHOD(jobjectArray, HookBridge, legacyApiPrefixes) {
+-    // In the dotted form the obfuscation map is served in - the same form loadClass receives.
+-    static constexpr const char *kLegacyKeys[] = {
+-        "de.robv.android.xposed.",
+-    };
+-
+-    const auto count = static_cast<jsize>(ArraySize(kLegacyKeys));
+-    auto string_class = env->FindClass("java/lang/String");
+-    if (!string_class) return nullptr;
+-    auto result = env->NewObjectArray(count, string_class, nullptr);
+-    env->DeleteLocalRef(string_class);
+-    if (!result) return nullptr;
+-
+-    auto *bridge = ConfigBridge::GetInstance();
+-    for (jsize i = 0; i < count; ++i) {
+-        std::string name = kLegacyKeys[i];
+-        if (bridge) {
+-            const auto &map = bridge->obfuscation_map();
+-            // Absent means the map never arrived; the unobfuscated name is then the right answer,
+-            // because a build with no map is a build with no obfuscation.
+-            if (auto it = map.find(name); it != map.end()) name = it->second;
+-        }
+-        auto value = env->NewStringUTF(name.c_str());
+-        env->SetObjectArrayElement(result, i, value);
+-        env->DeleteLocalRef(value);
+-    }
+-    return result;
+-}
+-
+ static bool IsMapped(uintptr_t addr, size_t len) {
+     static const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+     if (page == 0) return false;
+@@ -1098,7 +1053,6 @@ static JNINativeMethod gMethods[] = {
+                          "Executable;)[[Ljava/lang/Object;"),
+     VECTOR_NATIVE_METHOD(HookBridge, findStaticInitializer,
+                          "(Ljava/lang/Class;[JJ)Ljava/lang/reflect/Executable;"),
+-    VECTOR_NATIVE_METHOD(HookBridge, legacyApiPrefixes, "()[Ljava/lang/String;"),
+ };
+ 
+ /**
+diff --git a/native/src/jni/resources_hook.cpp b/native/src/jni/resources_hook.cpp
+index c90f2a1e..6748249b 100644
+--- a/native/src/jni/resources_hook.cpp
++++ b/native/src/jni/resources_hook.cpp
+@@ -204,13 +204,11 @@ jobject BuildDummySuperClassLoader(JNIEnv *env, jobject parent, const char *res_
+ 
+     DexBuilder dex_file;
+ 
+-    // Create a class named "xposed.dummy.XResourcesSuperClass".
+-    ClassBuilder xresource_builder{dex_file.MakeClass("xposed/dummy/XResourcesSuperClass")};
++    ClassBuilder xresource_builder{dex_file.MakeClass("dev/runtime/compat/ResourceBase")};
+     // Set its superclass to the one specified by the caller.
+     xresource_builder.setSuperClass(TypeDescriptor::FromClassname(res_super));
+ 
+-    // Create a class named "xposed.dummy.XTypedArraySuperClass".
+-    ClassBuilder xtypearray_builder{dex_file.MakeClass("xposed/dummy/XTypedArraySuperClass")};
++    ClassBuilder xtypearray_builder{dex_file.MakeClass("dev/runtime/compat/TypedArrayBase")};
+     // Set its superclass.
+     xtypearray_builder.setSuperClass(TypeDescriptor::FromClassname(ta_super));
+ 
+diff --git a/services/daemon-service/src/main/aidl/org/matrix/vector/ipc/ModuleCode.aidl b/services/daemon-service/src/main/aidl/org/matrix/vector/ipc/ModuleCode.aidl
+index deb2767b..2c3ed84d 100644
+--- a/services/daemon-service/src/main/aidl/org/matrix/vector/ipc/ModuleCode.aidl
++++ b/services/daemon-service/src/main/aidl/org/matrix/vector/ipc/ModuleCode.aidl
+@@ -4,7 +4,7 @@ package org.matrix.vector.ipc;
+  * One generation of a module's executable code, as the daemon read it out of the module APK.
+  *
+  * <p>Named for what it is rather than where it came from: it is no longer "an APK" in any useful
+- * sense - the dex lives in shared memory, the entry lists come from {@code META-INF/xposed/}, and
++ * sense - the dex lives in shared memory, the entry lists come from {@code META-INF/runtime/}, and
+  * two of the fields are policy read out of {@code module.prop}. A hot reload consists of handing an
+  * injected process a second one of these for a module it has already loaded.</p>
+  */
+@@ -17,7 +17,7 @@ parcelable ModuleCode {
+ 
+     /**
+      * Fully qualified names of the module's Java entry classes, from
+-     * {@code META-INF/xposed/java_init.list} (or {@code assets/xposed_init} for a legacy module).
++     * {@code META-INF/runtime/java_init.list} (or {@code assets/xposed_init} for a legacy module).
+      *
+      * <p>The API requires at least one, and specifies hot reload only for modules that declare
+      * <b>exactly</b> one - a module with several has no single entry to hand the reload to, and
+diff --git a/xposed/src/main/kotlin/org/matrix/vector/impl/core/VectorModuleManager.kt b/xposed/src/main/kotlin/org/matrix/vector/impl/core/VectorModuleManager.kt
+index ae03bf27..b83d3d1e 100644
+--- a/xposed/src/main/kotlin/org/matrix/vector/impl/core/VectorModuleManager.kt
++++ b/xposed/src/main/kotlin/org/matrix/vector/impl/core/VectorModuleManager.kt
+@@ -124,7 +124,6 @@ object VectorModuleManager {
+                     module.code.preLoadedDexes,
+                     librarySearchPath,
+                     initLoader,
+-                    blockLegacyApi = module.code.targetApiVersion >= 102,
+                 )
+ 
+             // Security/Integrity Check: Ensure the module isn't bundling its own API classes
+diff --git a/xposed/src/main/kotlin/org/matrix/vector/impl/utils/VectorModuleClassLoader.kt b/xposed/src/main/kotlin/org/matrix/vector/impl/utils/VectorModuleClassLoader.kt
+index 7b93af39..87f5ba3a 100644
+--- a/xposed/src/main/kotlin/org/matrix/vector/impl/utils/VectorModuleClassLoader.kt
++++ b/xposed/src/main/kotlin/org/matrix/vector/impl/utils/VectorModuleClassLoader.kt
+@@ -17,7 +17,6 @@ import java.util.Enumeration
+ import java.util.jar.JarFile
+ import java.util.stream.Collectors
+ import java.util.zip.ZipEntry
+-import org.matrix.vector.nativebridge.HookBridge
+ 
+ /**
+  * Custom ClassLoader for module execution. Utilizes in-memory DEX loading to prevent the need to
+@@ -27,7 +26,6 @@ import org.matrix.vector.nativebridge.HookBridge
+ class VectorModuleClassLoader : ByteBufferDexClassLoader {
+ 
+     private val apkPath: String
+-    private val blockLegacyApi: Boolean
+     private val nativeLibraryDirs = mutableListOf<File>()
+ 
+     @RequiresApi(Build.VERSION_CODES.Q)
+@@ -36,10 +34,8 @@ class VectorModuleClassLoader : ByteBufferDexClassLoader {
+         librarySearchPath: String?,
+         parent: ClassLoader?,
+         apkPath: String,
+-        blockLegacyApi: Boolean,
+     ) : super(dexBuffers, librarySearchPath, parent) {
+         this.apkPath = apkPath
+-        this.blockLegacyApi = blockLegacyApi
+         initNativeDirs(librarySearchPath)
+     }
+ 
+@@ -48,10 +44,8 @@ class VectorModuleClassLoader : ByteBufferDexClassLoader {
+         parent: ClassLoader?,
+         apkPath: String,
+         librarySearchPath: String?,
+-        blockLegacyApi: Boolean,
+     ) : super(dexBuffers, parent) {
+         this.apkPath = apkPath
+-        this.blockLegacyApi = blockLegacyApi
+         initNativeDirs(librarySearchPath)
+     }
+ 
+@@ -63,16 +57,6 @@ class VectorModuleClassLoader : ByteBufferDexClassLoader {
+ 
+     @Throws(ClassNotFoundException::class)
+     override fun loadClass(name: String, resolve: Boolean): Class<*> {
+-        // API 102 forbids libxposed modules from calling the legacy de.robv APIs. This loader's
+-        // parent is the framework's own loader, which carries the legacy bridge, so refusing to
+-        // resolve those names here is what actually enforces it - reflective lookups against this
+-        // loader included, since Class.forName and loadClass both funnel through this override.
+-        if (blockLegacyApi && LEGACY_API_PREFIXES.any { name.startsWith(it) }) {
+-            throw ClassNotFoundException(
+-                "$name is unavailable to modules targeting Xposed API 102 or higher"
+-            )
+-        }
+-
+         findLoadedClass(name)?.let {
+             return it
+         }
+@@ -140,29 +124,13 @@ class VectorModuleClassLoader : ByteBufferDexClassLoader {
+     }
+ 
+     override fun toString(): String {
+-        return "VectorModuleClassLoader[module=$apkPath, ${super.toString()}]"
++        return "RuntimeClassLoader[module=$apkPath, ${super.toString()}]"
+     }
+ 
+     companion object {
+-        private const val TAG = "VectorModuleClassLoader"
++        private const val TAG = "RuntimeClassLoader"
+         private const val ZIP_SEPARATOR = "!/"
+ 
+-        /**
+-         * What the legacy API is called *here*, which is not what it is called in source: the
+-         * daemon rewrites `de.robv.android.xposed` in the framework dex and in every module dex
+-         * when dex obfuscation is on, so the name a module asks this loader for is a different
+-         * random string on every boot. Matching the literal package would leave the 102 rule
+-         * unenforced on exactly the builds that have obfuscation turned on.
+-         *
+-         * Only that package is refused. `AndroidAppHelper` and the `XResources` family are rewritten
+-         * by the same table and were once refused with it, but the interface names one package and
+-         * gives modules targeting 102 no resource API to move to.
+-         */
+-        private val LEGACY_API_PREFIXES: Array<String> by lazy {
+-            runCatching { HookBridge.legacyApiPrefixes() }
+-                .onFailure { Log.w(TAG, "Cannot resolve the legacy API prefixes", it) }
+-                .getOrElse { arrayOf("de.robv.android.xposed.") }
+-        }
+         private val SYSTEM_NATIVE_LIBRARY_DIRS = splitPaths(System.getProperty("java.library.path"))
+ 
+         private fun splitPaths(searchPath: String?): List<File> {
+@@ -176,13 +144,11 @@ class VectorModuleClassLoader : ByteBufferDexClassLoader {
+          * fully instantiated.
+          */
+         @JvmStatic
+-        @JvmOverloads
+         fun loadApk(
+             apk: String,
+             dexes: List<SharedMemory>,
+             librarySearchPath: String,
+             parent: ClassLoader?,
+-            blockLegacyApi: Boolean = false,
+         ): ClassLoader {
+             val dexBuffers =
+                 dexes
+@@ -206,7 +172,6 @@ class VectorModuleClassLoader : ByteBufferDexClassLoader {
+                         librarySearchPath,
+                         parent,
+                         apk,
+-                        blockLegacyApi,
+                     )
+                 } else {
+                     VectorModuleClassLoader(
+@@ -214,7 +179,6 @@ class VectorModuleClassLoader : ByteBufferDexClassLoader {
+                         parent,
+                         apk,
+                         librarySearchPath,
+-                        blockLegacyApi,
+                     )
+                 }
+ 
+diff --git a/xposed/src/main/kotlin/org/matrix/vector/nativebridge/HookBridge.kt b/xposed/src/main/kotlin/org/matrix/vector/nativebridge/HookBridge.kt
+index 09ccb5d6..954fa87f 100644
+--- a/xposed/src/main/kotlin/org/matrix/vector/nativebridge/HookBridge.kt
++++ b/xposed/src/main/kotlin/org/matrix/vector/nativebridge/HookBridge.kt
+@@ -139,13 +139,4 @@ object HookBridge {
+         artMethodSize: Long,
+     ): Executable?
+ 
+-    /**
+-     * The class name prefixes of the legacy `de.robv` API as this process will actually be asked
+-     * for them, which is not the same as what they are called in source: dex obfuscation rewrites
+-     * them, in the framework and in every module, to a different random string on every boot.
+-     *
+-     * A module targeting API 102 is not allowed to reach any of them, and the module class loader
+-     * is the only place that can be enforced.
+-     */
+-    @JvmStatic external fun legacyApiPrefixes(): Array<String>
+ }
+diff --git a/zygisk/src/main/cpp/CMakeLists.txt b/zygisk/src/main/cpp/CMakeLists.txt
+index 52a4794f..eae12ad7 100644
+--- a/zygisk/src/main/cpp/CMakeLists.txt
++++ b/zygisk/src/main/cpp/CMakeLists.txt
+@@ -11,6 +11,8 @@ add_library(${PROJECT_NAME} SHARED module.cpp ipc_bridge.cpp)
+ target_include_directories(${PROJECT_NAME} PUBLIC include)
+ 
+ target_link_libraries(${PROJECT_NAME} native log)
++target_link_options(${PROJECT_NAME} PRIVATE
++    "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/exports.map")
+ 
+ if (DEFINED DEBUG_SYMBOLS_PATH)
+     message(STATUS "Debug symbols will be placed at ${DEBUG_SYMBOLS_PATH}")
+diff --git a/zygisk/src/main/cpp/exports.map b/zygisk/src/main/cpp/exports.map
+new file mode 100644
+index 00000000..e46e0d62
+--- /dev/null
++++ b/zygisk/src/main/cpp/exports.map
+@@ -0,0 +1,6 @@
++{
++    global:
++        zygisk_module_entry;
++    local:
++        *;
++};
+diff --git a/zygisk/src/main/cpp/module.cpp b/zygisk/src/main/cpp/module.cpp
+index 84ff8831..eb08d1c4 100644
+--- a/zygisk/src/main/cpp/module.cpp
++++ b/zygisk/src/main/cpp/module.cpp
+@@ -368,7 +368,7 @@ void VectorModule::postAppSpecialize(const zygisk::AppSpecializeArgs *args) {
+     if (entered) {
+         LOGV("Injected Vector framework into '{}'.", nice_name_str.get());
+     } else {
+-        LOGE("Framework entry failed in '{}'; this process runs without Xposed.",
++        LOGE("Framework entry failed in '{}'; runtime hooks are unavailable.",
+              nice_name_str.get());
+     }
+     // Unconditionally: the ART and JNI hooks were installed before the entry ran, and their
+@@ -463,7 +463,7 @@ void VectorModule::postServerSpecialize(const zygisk::ServerSpecializeArgs *args
+     if (entered) {
+         LOGI("Injected Vector framework into system_server.");
+     } else {
+-        LOGE("Framework entry failed in system_server; it runs without Xposed.");
++        LOGE("Framework entry failed in system_server; runtime hooks are unavailable.");
+     }
+     // See postAppSpecialize: the hooks outlive a failed entry, so the library must stay.
+     SetAllowUnload(false);
+diff --git a/zygisk/src/main/kotlin/org/matrix/vector/core/Main.kt b/zygisk/src/main/kotlin/org/matrix/vector/core/Main.kt
+index f41c2a66..5981dd36 100644
+--- a/zygisk/src/main/kotlin/org/matrix/vector/core/Main.kt
++++ b/zygisk/src/main/kotlin/org/matrix/vector/core/Main.kt
+@@ -58,7 +58,7 @@ object Main {
+         }
+ 
+         // Standard Xposed module loading for third-party apps
+-        Utils.logV("Loading Vector/Xposed for $niceName (UID: ${Process.myUid()})")
++        Utils.logV("Loading runtime modules for $niceName (UID: ${Process.myUid()})")
+         Startup.bootstrapXposed(isSystem && isLateInject)
+     }
+ }

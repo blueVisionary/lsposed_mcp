@@ -1,0 +1,6 @@
+id=runtime_analysis_service
+name=Runtime Analysis Service
+version=0.1.0
+versionCode=1
+author=Runtime Analysis
+description=Device service for analysis rules and events
