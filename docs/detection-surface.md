@@ -6,13 +6,14 @@
 
 - 分析模块「动察 · DynaScope」使用 `io.github.dynascope.module.RuntimeEntry`、`libruntime_channel.so`，Agent 入口使用 `dev.runtime.service.AgentMain`，并同步了模块身份和本机 socket。探针由 Agent 临时安装时，预检结束或 Agent 重启后会恢复原安装状态。
 - 分析模块通过 `RegisterNatives` 绑定 JNI 方法；当前 arm64/armeabi-v7a Debug so 的动态导出仅剩 Vector 要求的 `native_init` 与 JVM 加载用的 `JNI_OnLoad`。
-- 分析模块的入口与策略文件已从 `META-INF/xposed/` 移到 `META-INF/runtime/`；定制 Vector 的 daemon 与 Manager 检测器同步读取新路径。旧版模块 APK 必须重新构建并安装；原版 Vector 不识别新路径。
+- 分析模块的入口与策略文件使用 `META-INF/runtime/`；定制 Vector 的 daemon 与 Manager 同时支持该兼容路径及第三方现代模块的标准 `META-INF/xposed/`。原版 Vector 不识别分析模块的兼容路径。
 - 定制 Vector 的 arm64、armeabi-v7a、x86、x86_64 Debug `libzygisk.so` 动态导出仅剩 `zygisk_module_entry`；Vector 已自行使用 `RegisterNatives` 注册 Java JNI 方法。真机运行时仍须验证。
 - 导出表收窄不等于清空二进制字符串。当前 Vector Debug so 的字符串扫描仍能找到 `DobbyHook`、`Xposed`、`Vector` 和构建路径；这些属于 Debug 产物的剩余特征，不能把符号检查通过当作完整静态检查通过。
 - 旧版资源兼容层动态生成的 `xposed.dummy.XResourcesSuperClass` 和 `xposed.dummy.XTypedArraySuperClass` 已协调改名为 `dev.runtime.compat.ResourceBase` 和 `dev.runtime.compat.TypedArrayBase`；已同步编译桩、资源类引用及 native Dex 生成器。Debug ZIP 与 Release native 构建通过，尚未经过真机资源兼容回归。
-- 现代模块类加载器中的旧 API 拒绝规则和对应 native JNI 方法已移除；当前 Debug 与 Release native 库均不再包含 `de.robv.android.xposed.`。这按“仅安装配套分析模块”的前提放弃了对第三方 API 102 模块的旧 API 限制。旧版桥接类仍存在于框架 Dex；若要完整移除，必须先把现代模块启动从 `XposedInit` 迁出，并评估依赖旧版 API 的 Manager 引导。
-- 定制 Vector 的模块缓存仅接纳 `io.github.dynascope.module`，包括系统进程的模块查询；其他已启用模块不会参与目标进程注入。管理界面仍可能显示其启用状态，需在真机验证作用域与管理界面的一致性。
+- 现代模块类加载器中的旧 API 拒绝规则和对应 native JNI 方法已移除；当前 Debug 与 Release native 库均不再包含 `de.robv.android.xposed.`。当前定制版允许第三方模块，不强制 API 102 模块的旧 API 访问限制。旧版桥接类仍存在于框架 Dex；若要完整移除，必须先把现代模块启动从 `XposedInit` 迁出，并评估依赖旧版 API 的 Manager 引导。
+- 定制 Vector 的普通进程模块缓存与系统进程模块查询均已取消包名白名单，按启用状态、用户安装状态和作用域加载模块。Manager 与 daemon 同时识别标准 `META-INF/xposed/` 和兼容路径 `META-INF/runtime/`，同一 APK 优先使用标准路径的整套元数据；传统 `assets/xposed_init` 继续支持。发布前须验证第三方传统、现代及系统作用域模块的实际加载结果。
 - 定制 Vector 的 Debug 和 Release 默认启用运行时 Dex 混淆；安装包里的原始 Dex 仍保留可识别描述符，运行时是否正确改写须在真机确认。Agent 的 root 模块 ID 与持久化目录已统一改名，并在首次启动时迁移旧状态。Vector 安装模块 ID、注入后的映射、ART/native Hook 状态和本机 IPC 仍是可观察面；不能用静态改名声称不可检测。
+- 根模块 id 已由 `zygisk_vector` 改为 `rtvector`（`module.prop`、`cli` 目录探测、`Dex2OatServer` 的 hook 库路径同步改名），dex2oat bind mount 的挂载源不再携带 `zygisk` 字样；LSPlant 生成类/源名的头文件默认值改为 `Vector_`/`Dobby`，产物中不再有 `LSPHooker_` 字面量。子模块内部改动由 `patches/vector/0002-lsplant-neutral-defaults.patch` 经 `upstream.json` 的 `submodule_patches` 应用。
 
 ## 目标进程内可观察的特征
 
@@ -42,6 +43,19 @@
 - 动态检查目标进程：`maps`、`task`、`fd`、类加载器、调用栈、函数入口与 ART 方法状态；记录被测试 App 的权限及 Android 版本。
 - 把“目标进程直接可见”和“需要 root、额外权限或服务端判定”分开；包查询、其他进程列表和 `/data/adb` 的可见性并不相同。
 - 与干净基线比较，避免把普通系统库、正常匿名映射或性能波动误判为本项目特征。
+
+## 检测器实测（2026-11-28，设备 99b2b08，Android 13，arm64，APatch + zygisksu）
+
+对象：一套四组 self-scan 检测（只能观察当前进程）：①执行 `am`/`pm` 命令并检查输出中的 `LSPHooker`；②`/proc/self/{maps,mountinfo,status,cmdline}` 与 fd 链接目标中搜七字符串（`org.lsposed.lspd`、`LSPosed`、`LSPlant`、`LSPHooker_`、`lspd`、`zygisk`、`riru`）；③对 11 个 `de/robv` 与 `org/lsposed/lspd` 类逐一 FindClass；④按 dex/oat/vdex/dalvik/jit-cache/匿名过滤扫描内存搜五字符串。全部用 root 侧等价手段实测（内存扫描为覆盖全部可读区域的超集实现）。
+
+| 状态 | 组② proc/fd | 组③ FindClass | 组④ 内存五串 | 组① 命令输出 |
+| --- | --- | --- | --- | --- |
+| 未注入 | 0 命中（改名前 mountinfo 因 `zygisk_vector` dex2oat 挂载源命中 2 处，改名后归零） | 0 | 0 | 0 |
+| 注入 | **maps 命中 6 行**（见下） | 11 个类名在全部可读内存零出现，FindClass 必然失败 | 五字符串零命中；`LSPlant`×3 位于 `libzygisk.so` 文件映射内，被该检测器自身的路径过滤排除 | 命令输出 0 命中（HideMyApplist 未安装，输出为常规 am/pm 错误） |
+
+- 注入态 maps 的 `zygisk` 残留是 Zygisk 通道固有：宿主自身映射 `/data/adb/modules/zygisksu/lib64/libzygisk.so`，且协议要求模块 so 位于 `<id>/zygisk/<abi>.so`（现为 `/data/adb/modules/rtvector/zygisk/arm64-v8a.so`）。仅影响被注入的进程，未注入进程的 Zygisk 宿主映射会被卸载（systemui 实测 0 命中）。
+- 组③ 佐证：运行时 Dex 混淆实测只改写列出的前缀（`de/robv`、`org/matrix/vector/core|nativebridge|service` 等），混淆后前缀在内存零出现；`org/matrix/vector` 其余子包（331 处）与 `io/github/dynascope` 模块描述符（12 处）在 `[anon:dalvik-DEX data]` 中原样可见。它们不在该检测器字符串表内，但属于更宽的检测面。
+- 冷启动 `com.chunqiunativecheck` 会以 exit(12) 自行退出（`am_proc_died` 事件、crash 缓冲无记录）；冻结进程会被 AMS 以 "bg anr" 杀掉。均与注入无关。
 
 ## 公开资料
 

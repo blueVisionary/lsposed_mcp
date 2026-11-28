@@ -5,3 +5,10 @@ The integration patch modifies Vector and is distributed under its upstream
 GNU General Public License version 3. See LICENSE in this directory.
 The patch contains only changes relative to the pinned upstream commit.
 Retrieve upstream source and apply it with python3 tools/prepare_vector.py.
+
+Submodule patches listed in upstream.json are applied inside their submodule
+checkouts after `git submodule update --init --recursive` by the same tool.
+0002 renames the LSPlant generated hooker class/source defaults so no
+LSPosed-specific literal is compiled into the shipped native libraries; the
+module id is `rtvector` so injected processes and dex2oat bind mounts carry no
+framework-name path fragments.

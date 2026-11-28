@@ -1,0 +1,16 @@
+diff --git a/lsplant/src/main/jni/include/lsplant.hpp b/lsplant/src/main/jni/include/lsplant.hpp
+index 04edf1d..a5253e4 100644
+--- a/lsplant/src/main/jni/include/lsplant.hpp
++++ b/lsplant/src/main/jni/include/lsplant.hpp
+@@ -64,9 +64,9 @@ struct InitInfo {
+ 
+     /// \brief The generated class name. Must not be empty. It contains a field and a method
+     /// and they could be set by \p generated_field_name and \p generated_method_name respectively.
+-    std::string_view generated_class_name = "LSPHooker_";
++    std::string_view generated_class_name = "Vector_";
+     /// \brief The generated source name. Could be empty.
+-    std::string_view generated_source_name = "LSP";
++    std::string_view generated_source_name = "Dobby";
+     /// \brief The generated field name. Must not be empty.
+     std::string_view generated_field_name = "hooker";
+     /// \brief The generated class name. Must not be empty. If {target} is set,
