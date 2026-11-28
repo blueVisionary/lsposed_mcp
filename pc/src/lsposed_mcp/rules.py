@@ -44,7 +44,7 @@ def validate_rules(rules: list[dict[str, Any]]) -> None:
                 raise RuleError(f"native symbol or offset is required in {rule_id}")
             if "offset" in target and not target.get("buildId"):
                 raise RuleError(f"ELF offset requires buildId in {rule_id}")
-            if target.get("signature") not in {"i32(i32)", "i32(i32,i32)"}:
+            if target.get("signature") not in {"i32(i32)", "i32(i32,i32)", "i32(ptr)", "i32(ptr,ptr)"}:
                 raise RuleError(f"unsupported native signature in {rule_id}")
             if action not in {"observe", "replace_result"}:
                 raise RuleError(f"unsupported native action in {rule_id}")

@@ -28,7 +28,24 @@ Vector 的上游地址、基线提交和补丁顺序记录在 `patches/vector/up
 
 Agent root 模块 ID 已改为 `runtime_analysis_service`。从旧模块升级时，先禁用旧模块，再安装新 ZIP 并重启；新模块首次启动会把旧数据目录迁移到新目录，保留设备身份、任务和事件。确认新 Agent 正常后再卸载旧模块，避免两个 Agent 同时运行。
 
-此定制 Vector 仅把 `io.github.dynascope.module` 加入运行时模块缓存；其他 Xposed 模块即使在管理界面启用，也不会注入目标 App。这个一对一版本不再强制第三方 API 102 模块的旧 API 访问限制。
+此定制 Vector 不设置模块包名白名单。第三方 Xposed 模块启用并配置作用域后，按 Vector 的正常加载流程注入，包括目标 App 和 `system_server`。支持传统模块的 `assets/xposed_init`、现代模块的标准 `META-INF/xposed/` 元数据，以及现有分析模块的 `META-INF/runtime/` 元数据；同一 APK 同时包含两套现代元数据时，统一优先读取标准路径，不混用入口、属性或作用域。API 支持范围仍以 Vector 上游为准：传统 Xposed API 和现代 libxposed API 101/102，API 100 模块需升级。当前定制版不强制 API 102 模块的旧 API 访问限制。
+
+## VPN 与 SIM 调用监控
+
+`/Users/vectra/workspace/apkpatch/bKash/lsposed-signal-monitor` 是独立的只读 LSPosed 模块，当前仅在 `com.bKash.customerapp` 进程安装 Hook。它观察 `ConnectivityManager`、`NetworkCapabilities`、`NetworkInfo`、`NetworkInterface`、`TelephonyManager` 和 `SubscriptionManager` 的常见检测方法，在 `VpnSimMonitor` logcat 标签下输出每次调用的参数、原始返回值或异常、线程和最多 32 层调用堆栈。模块不修改目标方法的结果。返回对象和数组会以字符串或有限长度 JSON 展示；敏感的运营商、订阅和网络信息只应在受控设备上采集。
+
+```sh
+cd /Users/vectra/workspace/apkpatch/bKash/lsposed-signal-monitor
+ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :signal-monitor:assembleDebug
+adb install -r /Users/vectra/workspace/apkpatch/bKash/lsposed-signal-monitor/module/build/outputs/apk/debug/signal-monitor-debug.apk
+adb shell su -c '/data/adb/lspd/cli modules enable io.github.dynascope.signalmonitor'
+adb shell su -c '/data/adb/lspd/cli scope add-atomic io.github.dynascope.signalmonitor com.bKash.customerapp/0'
+adb shell am force-stop com.bKash.customerapp
+adb shell monkey -p com.bKash.customerapp 1
+adb logcat -d -s VpnSimMonitor:I '*:S'
+```
+
+首次升级到取消模块白名单的版本，须用更新后的 `patches/vector/0001-dynascope-integration.patch` 重建 Vector、安装 ZIP 并重启设备。此后安装第三方模块只需启用模块、配置作用域并重启目标进程，无须修改框架白名单或重新构建 Vector。日志只记录实际发生的 API 调用，未出现某方法不代表 App 从未调用它；Java 之外的 native 检测也不在此模块覆盖范围内。
 
 ## PC 接入
 
@@ -39,6 +56,15 @@ LSPOSED_STATE_DB="$HOME/.local/share/lsposed-mcp/state.db" .venv/bin/lsposed-mcp
 ```
 
 MCP Streamable HTTP 地址为 `http://127.0.0.1:8000/mcp`。AI 的 MCP Client 连接该地址，调用 `connect_adb(serial)` 建立手机通道。网络连接前，在 ADB 可用时运行 `python3 tools/provision_tls.py SERIAL`，重启 Agent，并设置脚本输出的 `LSPOSED_CA_CERT`；之后可调用 `connect_network(device_id, host, 28767)`。手机没有 ADB 和网络通道时只能继续执行已提交规则并缓存事件，PC 无法确认手机实时状态。
+
+Claude Code 和 Codex 均应连接同一个长期驻留的 HTTP Server，不要将 `python -m lsposed_mcp.server` 配置为 stdio MCP Server。先按上面的命令启动服务，再分别配置客户端：
+
+```sh
+claude mcp add --scope user --transport http lsposed_mcp http://127.0.0.1:8000/mcp
+codex mcp add lsposed_mcp --url http://127.0.0.1:8000/mcp
+```
+
+用 `claude mcp get lsposed_mcp` 检查连接状态；在 Claude 中调用 `list_devices` 可验证工具链路。若已存在同名错误配置，先用 `claude mcp remove lsposed_mcp -s user` 或 `codex mcp remove lsposed_mcp` 删除对应条目后重新添加。
 
 ## 当前限制
 
