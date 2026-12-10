@@ -71,6 +71,10 @@ class Coordinator:
                                     "agentGeneration": remote.get("generation")})
                 continue
             state = remote.get("state")
+            if state in {"partial", "restart_required", "pending_load"}:
+                differences.append({"taskId": task["task_id"], "state": state,
+                                    "processes": remote.get("processes", [])})
+                continue
             if state in {"committed", "preparing", "running", "stopping", "stopped", "failed"}:
                 self.store.set_task_state(task["task_id"], state)
             else:
@@ -156,7 +160,9 @@ class Coordinator:
         return client
 
     async def probe(self, device_id: str) -> dict[str, Any]:
-        return await self._client(device_id).call("probe", {})
+        # End-to-end canary includes package/scope commands, app startup and
+        # restoration. It routinely exceeds the ordinary RPC budget (15s).
+        return await self._client(device_id).call("probe", {}, timeout=120)
 
     async def reserve(self, device_id: str, session_id: str, ttl: int = 300) -> dict[str, Any]:
         self._client(device_id)
@@ -220,7 +226,7 @@ class Coordinator:
                 status = await self._client(task["device_id"]).call(
                     "taskStatus", {"taskId": task_id}
                 )
-                if status.get("state") in {"running", "failed", "stopped"}:
+                if status.get("state") in {"running", "failed", "stopped", "partial", "restart_required"}:
                     result = status
                     break
         if result.get("state") in {"running", "failed"}:

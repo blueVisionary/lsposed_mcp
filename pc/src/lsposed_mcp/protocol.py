@@ -111,7 +111,14 @@ class AgentClient:
                 self.writer,
                 {"type": "request", "id": request_id, "action": action, "payload": payload},
             )
-            response = await asyncio.wait_for(future, timeout)
+            try:
+                response = await asyncio.wait_for(future, timeout)
+            except asyncio.TimeoutError as error:
+                raise AgentError(
+                    f"agent action {action!r} timed out after {timeout:g}s; "
+                    "the device may still be executing it. Check device/task status "
+                    "before retrying; the request was not automatically retried."
+                ) from error
             if response.get("type") != "response" or not response.get("ok"):
                 raise AgentError(str(response.get("error", "agent rejected request")))
             result = response.get("result", {})

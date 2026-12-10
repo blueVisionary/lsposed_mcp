@@ -1,0 +1,67 @@
+[
+  {
+    "path": "Vector",
+    "commit": "ddeed8ca1ffedfaba7f4341b911089906862d5c4",
+    "repository": "https://github.com/JingMatrix/Vector.git"
+  },
+  {
+    "path": "Vector/external/apache/commons-lang",
+    "commit": "7b6048b7a9d1339a12d353cb85b2222df7bf5668",
+    "repository": "https://github.com/apache/commons-lang.git"
+  },
+  {
+    "path": "Vector/external/axml/manifest-editor",
+    "commit": "c238e28f3a1a0275c38945aa4f646b065d3f5889",
+    "repository": "https://github.com/JingMatrix/ManifestEditor.git"
+  },
+  {
+    "path": "Vector/external/dobby",
+    "commit": "05a09ac6807a6bb1726350e40ea4b127c1c79809",
+    "repository": "https://github.com/JingMatrix/Dobby.git"
+  },
+  {
+    "path": "Vector/external/fmt",
+    "commit": "5da4e9a3fb15626ba92969199061e0169ebc8a00",
+    "repository": "https://github.com/fmtlib/fmt.git"
+  },
+  {
+    "path": "Vector/external/lsplant",
+    "commit": "7a768e31ffb2852797631b5140b54f9702a78743",
+    "repository": "https://github.com/JingMatrix/LSPlant.git"
+  },
+  {
+    "path": "Vector/external/lsplant/docs/doxygen-awesome-css",
+    "commit": "df88fe4fdd97714fadfd3ef17de0b4401f804052",
+    "repository": "https://github.com/jothepro/doxygen-awesome-css.git"
+  },
+  {
+    "path": "Vector/external/lsplant/lsplant/src/main/jni/external/dex_builder",
+    "commit": "0c27690d88e217d1d2f0f53658cc140b43520b18",
+    "repository": "https://github.com/JingMatrix/DexBuilder.git"
+  },
+  {
+    "path": "Vector/external/lsplant/lsplant/src/main/jni/external/dex_builder/external/parallel_hashmap",
+    "commit": "0cd57d29a959256ed66b2afdd1009928fc625d09",
+    "repository": "https://github.com/greg7mdp/parallel-hashmap.git"
+  },
+  {
+    "path": "Vector/external/lsplt",
+    "commit": "a89012ef2d1dbc62b6fc205cb941f00a9c9a3d18",
+    "repository": "https://github.com/JingMatrix/LSPlt"
+  },
+  {
+    "path": "Vector/external/xz-embedded",
+    "commit": "ae63ae3a36ed01724674e8f3d750dc47bf125410",
+    "repository": "https://github.com/tukaani-project/xz-embedded.git"
+  },
+  {
+    "path": "Vector/services/libxposed",
+    "commit": "3318940876192e29cf6ab07637e899e22a87ebf0",
+    "repository": "https://github.com/JingMatrix/libxposed-service.git"
+  },
+  {
+    "path": "Vector/xposed/libxposed",
+    "commit": "39cac0845771547c9c67a3e3ce255af110a54a0e",
+    "repository": "https://github.com/JingMatrix/libxposed-api.git"
+  }
+]

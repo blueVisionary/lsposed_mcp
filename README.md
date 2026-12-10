@@ -8,7 +8,7 @@
 
 ## 本地构建
 
-需要 Python 3.11+、Git、JDK 21 和 Android SDK（设置 `ANDROID_HOME`）。仓库不包含 Vector 上游源码，仅保存固定上游提交对应的修改补丁；先运行准备脚本获取 Vector、应用补丁并初始化其子模块。已有正确版本且已应用补丁的工作副本可重复运行。
+需要 Python 3.11+、Git、JDK 21 和 Android SDK（设置 `ANDROID_HOME`）。仓库已包含 Vector 源码及其依赖，克隆本仓库即可获得当前修改，无需额外初始化子模块。准备脚本用于检查源码目录是否齐全。
 
 ```sh
 python3 tools/prepare_vector.py
@@ -20,7 +20,9 @@ python3 -m venv .venv
 python3 tools/package_agent.py
 ```
 
-Vector 的上游地址、基线提交和补丁顺序记录在 `patches/vector/upstream.json`，差异保存在 `patches/vector/0001-dynascope-integration.patch`，包含新增文件和删除操作。`Vector/` 目录在本仓库中被忽略，保持为独立 Git 仓库；其代码及补丁遵循上游 GPL-3.0 许可证。可用 `python3 tools/prepare_vector.py --check` 校验本地补丁状态。脚本遇到基线不匹配或补丁冲突会停止，保留已有文件。
+`Vector/` 及其依赖以普通源码文件纳入本仓库，后续修改直接在本仓库提交。上游来源和导入时的基线提交记录在 `patches/vector/source-repositories.json`；各目录保留原有许可证，Vector 遵循 GPL-3.0。`patches/vector/upstream.json` 和补丁文件保留用于历史参考，当前代码以 `Vector/` 为准。可用 `python3 tools/prepare_vector.py --check` 检查源码目录；显式指定其他 `--directory` 时仍支持从原始基线和补丁恢复独立工作副本。
+
+定制 Vector 支持第三方传统模块及标准现代模块入口，保留原有作用域机制。JNI 注册采集按规则开启，已发布 native Hook 无法安全撤销时要求重启目标进程。修改范围、验证结果及部署后待测项见 [模块兼容性与按需采集记录](docs/module-compatibility-and-lifecycle.md)。
 
 产物位于 `dist/lsposed-mcp-agent.zip`、`android/module/build/outputs/apk/debug/module-debug.apk` 和 `Vector/zygisk/release/` 中的定制 Vector ZIP。将 Agent ZIP 交给 Magisk/APatch 安装，将分析模块 APK 安装到手机，再使用定制 Vector；重启后检查三者状态。Agent 首次启动会在 `/data/adb/runtime_analysis_service/identity.json` 生成设备身份。
 

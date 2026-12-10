@@ -1,4 +1,4 @@
-"""Restore the pinned upstream Vector checkout and apply this project's changes."""
+"""Check bundled Vector sources, or restore a separate upstream checkout."""
 
 import argparse
 import json
@@ -25,6 +25,15 @@ def main():
     parser.add_argument("--check", action="store_true", help="Verify an already patched checkout without changing it")
     arguments = parser.parse_args()
     target = arguments.directory.resolve()
+    if target == (ROOT / "Vector").resolve():
+        sources = json.loads((PATCH_DIRECTORY / "source-repositories.json").read_text())
+        required = [ROOT / source["path"] for source in sources]
+        required += [target / "gradlew", target / "settings.gradle.kts"]
+        missing = [str(path) for path in required if not path.exists()]
+        if missing:
+            raise SystemExit("Bundled Vector sources are incomplete; restore them from this repository:\n" + "\n".join(missing))
+        print(f"Bundled Vector sources and {len(sources) - 1} dependencies are present at {target}.")
+        return
     upstream = json.loads((PATCH_DIRECTORY / "upstream.json").read_text())
     if not target.exists():
         if arguments.check:

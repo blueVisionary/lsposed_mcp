@@ -48,7 +48,9 @@ static std::mutex g_rule_mutex;
 static std::mutex g_queue_mutex;
 static std::condition_variable g_queue_ready;
 static std::vector<std::string> g_loaded_libraries;
-static HookFunction g_hook = nullptr;
+static bool g_worker_running = false;
+static bool g_worker_needed = false;
+static std::atomic<HookFunction> g_hook{nullptr};
 static UnhookFunction g_unhook = nullptr;
 static JavaVM *g_vm = nullptr;
 static jclass g_module_class = nullptr;
@@ -58,7 +60,16 @@ static jmethodID g_report_native_installed = nullptr;
 
 using RegisterNatives = jint (*)(JNIEnv *, jclass, const JNINativeMethod *, jint);
 static RegisterNatives g_original_register = nullptr;
+static std::atomic<bool> g_capture_enabled{false};
+static std::atomic<int64_t> g_capture_epoch{0};
+static std::atomic<int64_t> g_capture_expires_ns{0};
+static std::mutex g_capture_mutex;
 static thread_local bool g_reporting = false;
+
+static int64_t monotonic_nanos() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 static std::string string_from_jni(JNIEnv *env, jstring value) {
     if (!value) return {};
@@ -181,7 +192,10 @@ static int replacement_one(int argument) {
                     < rule.expires_ns.load(std::memory_order_acquire)
             ? rule.value
             : reinterpret_cast<int (*)(int)>(rule.backup)(argument);
-    report_call(rule, result);
+    if (rule.active.load(std::memory_order_acquire)
+            && monotonic_nanos() < rule.expires_ns.load(std::memory_order_acquire)) {
+        report_call(rule, result);
+    }
     return result;
 }
 
@@ -194,7 +208,10 @@ static int replacement_two(int first, int second) {
                     < rule.expires_ns.load(std::memory_order_acquire)
             ? rule.value
             : reinterpret_cast<int (*)(int, int)>(rule.backup)(first, second);
-    report_call(rule, result);
+    if (rule.active.load(std::memory_order_acquire)
+            && monotonic_nanos() < rule.expires_ns.load(std::memory_order_acquire)) {
+        report_call(rule, result);
+    }
     return result;
 }
 
@@ -213,6 +230,7 @@ static const auto g_two = two_replacements(std::make_integer_sequence<int, kMaxR
 
 static bool install_rule(Rule &rule, int index) {
     if (!rule.active.load(std::memory_order_acquire)) return false;
+    if (monotonic_nanos() >= rule.expires_ns.load(std::memory_order_acquire)) return false;
     if (rule.installed || !g_hook) return rule.installed;
     LibraryInfo info = library_named(rule.library);
     if (!info.load_bias) return false;
@@ -228,12 +246,15 @@ static bool install_rule(Rule &rule, int index) {
         address = reinterpret_cast<void *>(info.load_bias + static_cast<uintptr_t>(rule.offset));
     }
     if (!address) return false;
+    for (int candidate = 0; candidate < g_rule_count; candidate++) {
+        if (candidate != index && g_rules[candidate].installed
+                && g_rules[candidate].address == address) return false;
+    }
     auto numeric_address = reinterpret_cast<uintptr_t>(address);
     if (dl_iterate_phdr(executable_address, &numeric_address) != 1) return false;
     void *replacement = rule.signature == "i32(i32)" ? g_one[index] : g_two[index];
-    void *backup = nullptr;
-    if (g_hook(address, replacement, &backup) != 0 || !backup) return false;
-    rule.backup = backup;
+    if (g_hook.load(std::memory_order_acquire)(address, replacement, &rule.backup) != 0
+            || !rule.backup) return false;
     rule.address = address;
     rule.installed = true;
     rule.active.store(true, std::memory_order_release);
@@ -244,6 +265,7 @@ static void on_library_loaded(const char *name, void *) {
     if (!name) return;
     {
         std::lock_guard<std::mutex> lock(g_queue_mutex);
+        if (!g_worker_needed) return;
         if (g_loaded_libraries.size() < 64) g_loaded_libraries.emplace_back(name);
     }
     g_queue_ready.notify_one();
@@ -253,16 +275,28 @@ static void installation_worker() {
     for (;;) {
         {
             std::unique_lock<std::mutex> lock(g_queue_mutex);
-            g_queue_ready.wait(lock, [] { return !g_loaded_libraries.empty(); });
+            g_queue_ready.wait_for(lock, std::chrono::seconds(1), [] {
+                return !g_worker_needed || !g_loaded_libraries.empty();
+            });
+            if (!g_worker_needed) {
+                g_loaded_libraries.clear();
+                g_worker_running = false;
+                return;
+            }
             g_loaded_libraries.clear();
         }
         std::vector<std::string> installed;
         {
             std::lock_guard<std::mutex> lock(g_rule_mutex);
+            bool pending = false;
             for (int index = 0; index < g_rule_count; index++) {
                 Rule &rule = g_rules[index];
                 if (!rule.installed && install_rule(rule, index)) installed.push_back(rule.key);
+                if (!rule.installed && rule.active.load(std::memory_order_acquire)
+                        && monotonic_nanos() < rule.expires_ns.load(std::memory_order_acquire)) pending = true;
             }
+            std::lock_guard<std::mutex> queue_lock(g_queue_mutex);
+            g_worker_needed = pending;
         }
         if (!g_vm || !g_report_native_installed) continue;
         JNIEnv *env = nullptr;
@@ -281,16 +315,38 @@ static void installation_worker() {
     }
 }
 
+static void refresh_worker() {
+    bool pending = false;
+    for (int index = 0; index < g_rule_count; index++) {
+        Rule &rule = g_rules[index];
+        if (!rule.installed && rule.active.load(std::memory_order_acquire)
+                && monotonic_nanos() < rule.expires_ns.load(std::memory_order_acquire)) pending = true;
+    }
+    std::lock_guard<std::mutex> lock(g_queue_mutex);
+    g_worker_needed = pending;
+    if (!pending) g_loaded_libraries.clear();
+    if (pending && !g_worker_running) {
+        g_worker_running = true;
+        std::thread(installation_worker).detach();
+    }
+    g_queue_ready.notify_one();
+}
+
 static jint register_natives_hook(JNIEnv *env, jclass clazz,
                                   const JNINativeMethod *methods, jint count) {
-    if (!g_reporting && g_module_class && g_report_registration && methods && count > 0) {
+    int64_t epoch = g_capture_epoch.load(std::memory_order_acquire);
+    jint result = g_original_register(env, clazz, methods, count);
+    if (result == JNI_OK && !env->ExceptionCheck() && !g_reporting
+            && g_capture_enabled.load(std::memory_order_acquire)
+            && monotonic_nanos() < g_capture_expires_ns.load(std::memory_order_acquire)
+            && g_module_class && g_report_registration && methods && count > 0) {
         g_reporting = true;
         jclass class_class = env->FindClass("java/lang/Class");
         jmethodID get_name = class_class
                 ? env->GetMethodID(class_class, "getName", "()Ljava/lang/String;") : nullptr;
         jstring class_name = get_name
                 ? static_cast<jstring>(env->CallObjectMethod(clazz, get_name)) : nullptr;
-        for (jint index = 0; index < count && index < 1024; index++) {
+        for (jint index = 0; class_name && index < count && index < 1024; index++) {
             LibraryInfo info = library_for(methods[index].fnPtr);
             jstring method = env->NewStringUTF(methods[index].name ? methods[index].name : "");
             jstring signature = env->NewStringUTF(methods[index].signature ? methods[index].signature : "");
@@ -300,7 +356,7 @@ static jint register_natives_hook(JNIEnv *env, jclass clazz,
                     : static_cast<jlong>(reinterpret_cast<uintptr_t>(methods[index].fnPtr)
                                          - info.load_bias);
             env->CallStaticVoidMethod(g_module_class, g_report_registration,
-                    class_name, method, signature, library, offset, id);
+                    static_cast<jlong>(epoch), class_name, method, signature, library, offset, id);
             env->DeleteLocalRef(method);
             env->DeleteLocalRef(signature);
             env->DeleteLocalRef(library);
@@ -312,14 +368,33 @@ static jint register_natives_hook(JNIEnv *env, jclass clazz,
         if (env->ExceptionCheck()) env->ExceptionClear();
         g_reporting = false;
     }
-    return g_original_register(env, clazz, methods, count);
+    return result;
+}
+
+static jint native_set_capture(JNIEnv *env, jclass, jboolean enabled, jlong epoch, jlong duration_ms) {
+    std::lock_guard<std::mutex> lock(g_capture_mutex);
+    g_capture_epoch.store(epoch, std::memory_order_release);
+    if (!enabled || duration_ms <= 0) {
+        g_capture_enabled.store(false, std::memory_order_release);
+        return g_original_register ? 3 : 0;
+    }
+    if (!g_original_register) {
+        if (!g_hook) return 2;
+        if (!env->functions->RegisterNatives) return -1;
+        if (g_hook.load(std::memory_order_acquire)(reinterpret_cast<void *>(env->functions->RegisterNatives),
+                   reinterpret_cast<void *>(register_natives_hook),
+                   reinterpret_cast<void **>(&g_original_register)) != 0 || !g_original_register) return -2;
+    }
+    g_capture_expires_ns.store(monotonic_nanos() + duration_ms * 1000000LL, std::memory_order_release);
+    g_capture_enabled.store(true, std::memory_order_release);
+    return 1;
 }
 
 static jint native_install(JNIEnv *env, jclass, jstring key, jstring library,
                            jstring symbol, jlong offset, jstring build_id_value,
                            jstring signature, jstring action, jint value,
                            jlong expires_epoch);
-static void native_remove(JNIEnv *env, jclass, jstring key);
+static jint native_remove(JNIEnv *env, jclass, jstring key);
 
 extern "C" __attribute__((visibility("default")))
 void (*native_init(const NativeAPIEntries *entries))(const char *, void *) {
@@ -340,29 +415,23 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *) {
              const_cast<char *>("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;IJ)I"),
              reinterpret_cast<void *>(native_install)},
             {const_cast<char *>("nativeRemove"),
-             const_cast<char *>("(Ljava/lang/String;)V"),
+             const_cast<char *>("(Ljava/lang/String;)I"),
              reinterpret_cast<void *>(native_remove)},
+            {const_cast<char *>("nativeSetJniCapture"), const_cast<char *>("(ZJJ)I"),
+             reinterpret_cast<void *>(native_set_capture)},
     };
-    if (env->RegisterNatives(local, methods, 2) != JNI_OK) {
+    if (env->RegisterNatives(local, methods, 3) != JNI_OK) {
         env->DeleteLocalRef(local);
         return JNI_ERR;
     }
     g_module_class = static_cast<jclass>(env->NewGlobalRef(local));
     env->DeleteLocalRef(local);
     g_report_registration = env->GetStaticMethodID(g_module_class, "reportNativeRegistration",
-            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLjava/lang/String;)V");
+            "(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLjava/lang/String;)V");
     g_report_native_call = env->GetStaticMethodID(g_module_class, "reportNativeCall",
             "(Ljava/lang/String;I)V");
     g_report_native_installed = env->GetStaticMethodID(g_module_class, "reportNativeInstalled",
             "(Ljava/lang/String;)V");
-    if (g_hook && env->functions->RegisterNatives) {
-        void *backup = nullptr;
-        if (g_hook(reinterpret_cast<void *>(env->functions->RegisterNatives),
-                   reinterpret_cast<void *>(register_natives_hook), &backup) == 0) {
-            g_original_register = reinterpret_cast<RegisterNatives>(backup);
-        }
-    }
-    std::thread(installation_worker).detach();
     return JNI_VERSION_1_6;
 }
 
@@ -398,16 +467,7 @@ static jint native_install(
         index = g_rule_count++;
     }
     Rule &rule = g_rules[index];
-    bool target_changed = rule.library != requested_library || rule.symbol != requested_symbol
-            || rule.offset != offset || rule.build_id != requested_build_id
-            || rule.signature != requested_signature;
-    if (rule.installed && target_changed) {
-        rule.active.store(false, std::memory_order_release);
-        if (!g_unhook || g_unhook(rule.address) != 0) return 0;
-        rule.installed = false;
-        rule.address = nullptr;
-        rule.backup = nullptr;
-    }
+    if (rule.installed) return 3;
     rule.key = requested_key;
     rule.library = requested_library;
     rule.symbol = requested_symbol;
@@ -425,27 +485,28 @@ static jint native_install(
     LibraryInfo library_info = library_named(rule.library);
     if (library_info.load_bias && !rule.build_id.empty() && library_info.id != rule.build_id) {
         rule.active.store(false, std::memory_order_release);
+        refresh_worker();
         return 0;
     }
-    if (install_rule(rule, index)) return 1;
+    if (install_rule(rule, index)) { refresh_worker(); return 1; }
     if (library_info.load_bias) {
         rule.active.store(false, std::memory_order_release);
+        refresh_worker();
         return 0;
     }
+    refresh_worker();
     return 2;
 }
 
-static void native_remove(JNIEnv *env, jclass, jstring key) {
+static jint native_remove(JNIEnv *env, jclass, jstring key) {
     std::lock_guard<std::mutex> lock(g_rule_mutex);
     std::string requested = string_from_jni(env, key);
     for (int index = 0; index < g_rule_count; index++) {
         Rule &rule = g_rules[index];
         if (rule.key != requested) continue;
         rule.active.store(false, std::memory_order_release);
-        if (rule.installed && g_unhook && g_unhook(rule.address) == 0) {
-            rule.installed = false;
-            rule.address = nullptr;
-        }
-        return;
+        refresh_worker();
+        return rule.installed ? 3 : 0;
     }
+    return 0;
 }

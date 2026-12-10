@@ -500,12 +500,19 @@ public final class AgentMain {
         JSONArray processes = new JSONArray();
         for (ModulePeer peer : MODULES) {
             JSONObject status = peer.hookStates.get(task.getString("task_id"));
-            if (peer.matches(task) && status != null) {
+            if (peer.matches(task) && status != null
+                    && status.optInt("generation") == task.optInt("generation")) {
                 processes.put(new JSONObject(status.toString()).put("pid", peer.pid)
                         .put("processName", peer.processName).put("processStartTime", peer.processStartTime));
             }
         }
-        return new JSONObject().put("state", task.getString("state"))
+        String state = task.getString("state");
+        for (int index = 0; !"stopped".equals(state) && index < processes.length(); index++) {
+            String processState = processes.getJSONObject(index).optString("state");
+            if ("restart_required".equals(processState)) { state = processState; break; }
+            if ("partial".equals(processState) && !"stopping".equals(state)) state = "partial";
+        }
+        return new JSONObject().put("state", state)
                 .put("generation", task.getInt("generation")).put("processes", processes);
     }
 

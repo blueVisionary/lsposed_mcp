@@ -33,32 +33,16 @@ index 8786ab82..af834419 100644
    fun ls(@Parameters(index = "0", paramLabel = "MODULE_PKG") modulePkg: String): Int {
      val req = CliRequest(command = "scope", action = "ls", targets = listOf(modulePkg))
 diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt
-index b79aa118..a5143a29 100644
+index b79aa118..3fcb59b7 100644
 --- a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt
 +++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt
-@@ -173,7 +173,7 @@ object ConfigCache {
-       ModuleDatabase.enabledModuleRows().forEach { row ->
-         val pkgName = row.packageName
-         var apkPath = row.apkPath
--        if (pkgName == "lspd") return@forEach
-+        if (pkgName != "io.github.dynascope.module") return@forEach
- 
-         val oldModule = oldState.modules[pkgName]
- 
-@@ -500,6 +500,7 @@ object ConfigCache {
-     ModuleDatabase.systemServerModuleRows().forEach { row ->
-           run {
-             val pkgName = row.packageName
-+            if (pkgName != "io.github.dynascope.module") return@forEach
-             // A row with no recorded path has never been resolved; the rebuild will fill it in,
-             // and injecting from a null path is not something to attempt in the meantime.
-             val apkPath = row.apkPath ?: return@forEach
-@@ -585,7 +586,7 @@ object ConfigCache {
+@@ -585,7 +585,8 @@ object ConfigCache {
      return apks.firstOrNull { apk ->
        runCatching {
              java.util.zip.ZipFile(apk).use { zip ->
 -              zip.getEntry("META-INF/xposed/java_init.list") != null ||
 +              zip.getEntry("META-INF/runtime/java_init.list") != null ||
++                  zip.getEntry("META-INF/xposed/java_init.list") != null ||
                    zip.getEntry("assets/xposed_init") != null
              }
            }
@@ -84,42 +68,62 @@ index fe4a4e5e..26bed025 100644
      val isCacheReady: Boolean = false,
      val managerUid: Int = -1,
 diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/FileSystem.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/FileSystem.kt
-index b4479fd9..1dceb09f 100644
+index b4479fd9..f5bfe69a 100644
 --- a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/FileSystem.kt
 +++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/FileSystem.kt
-@@ -243,13 +243,13 @@ object FileSystem {
+@@ -75,6 +75,10 @@ val ModuleLoad.apkOrNull: ModuleCode?
+   get() = (this as? ModuleLoad.Loaded)?.apk
+ 
+ object FileSystem {
++  private fun moduleMetadataPath(zip: ZipFile): String =
++      if (zip.getEntry("META-INF/runtime/java_init.list") != null) "META-INF/runtime"
++      else "META-INF/xposed"
++
+   val basePath: Path = Paths.get("/data/adb/lspd")
+   val logDirPath: Path = basePath.resolve("log")
+   val oldLogDirPath: Path = basePath.resolve("log.old")
+@@ -241,15 +245,16 @@ object FileSystem {
+   fun readStaticScope(apkPath: String): Set<String>? =
+       runCatching {
              ZipFile(File(apkPath)).use { zip ->
++              val metadataPath = moduleMetadataPath(zip)
                val props =
                    Properties().apply {
 -                    zip.getEntry("META-INF/xposed/module.prop")?.let { entry ->
-+                    zip.getEntry("META-INF/runtime/module.prop")?.let { entry ->
++                    zip.getEntry("$metadataPath/module.prop")?.let { entry ->
                        runCatching { zip.getInputStream(entry).use { load(it) } }
                      }
                    }
                if (!props.getProperty("staticScope").toBoolean()) return@use null
                val claimed =
 -                  zip.getEntry("META-INF/xposed/scope.list")?.let { entry ->
-+                  zip.getEntry("META-INF/runtime/scope.list")?.let { entry ->
++                  zip.getEntry("$metadataPath/scope.list")?.let { entry ->
                      zip.getInputStream(entry).bufferedReader().useLines { lines ->
                        lines.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
                      }
-@@ -293,7 +293,7 @@ object FileSystem {
+@@ -288,12 +293,13 @@ object FileSystem {
+ 
+     runCatching {
+           ZipFile(file).use { zip ->
++            val metadataPath = moduleMetadataPath(zip)
+             // module.prop is specified as Java Properties format. Parsing it by hand mishandles
+             // ':' as a separator, '!' comments, escapes and line continuations, and the manager
              // app already reads the same file with Properties.load.
              val props =
                  Properties().apply {
 -                  zip.getEntry("META-INF/xposed/module.prop")?.let { entry ->
-+                  zip.getEntry("META-INF/runtime/module.prop")?.let { entry ->
++                  zip.getEntry("$metadataPath/module.prop")?.let { entry ->
                      // Properties.load rejects a malformed \uXXXX escape, which the old hand-rolled
                      // parser tolerated. Keep that tolerance: a bad module.prop must not make the
                      // APK unloadable, not least because a legacy module is selected by
-@@ -338,8 +338,8 @@ object FileSystem {
+@@ -338,8 +344,8 @@ object FileSystem {
              when (strategy) {
                "MODERN" -> {
                  isLegacy = false
 -                readList("META-INF/xposed/java_init.list", moduleClassNames)
 -                readList("META-INF/xposed/native_init.list", moduleLibraryNames)
-+                readList("META-INF/runtime/java_init.list", moduleClassNames)
-+                readList("META-INF/runtime/native_init.list", moduleLibraryNames)
++                readList("$metadataPath/java_init.list", moduleClassNames)
++                readList("$metadataPath/native_init.list", moduleLibraryNames)
                }
                "LEGACY" -> {
                  isLegacy = true
@@ -348,22 +352,47 @@ index d2c37bd0..6aafb198 100644
          } catch (Throwable throwable) {
              XposedBridge.log(throwable);
 diff --git a/manager-ui/src/main/kotlin/org/matrix/vector/ui/module/ModuleDetection.kt b/manager-ui/src/main/kotlin/org/matrix/vector/ui/module/ModuleDetection.kt
-index 539a5166..b746bcab 100644
+index 539a5166..96c5621a 100644
 --- a/manager-ui/src/main/kotlin/org/matrix/vector/ui/module/ModuleDetection.kt
 +++ b/manager-ui/src/main/kotlin/org/matrix/vector/ui/module/ModuleDetection.kt
-@@ -52,9 +52,9 @@ object ModuleDetection {
+@@ -52,9 +52,6 @@ object ModuleDetection {
  
      private const val TAG = "ModuleDetection"
  
 -    private const val MODERN_ENTRY = "META-INF/xposed/java_init.list"
 -    private const val SCOPE_ENTRY = "META-INF/xposed/scope.list"
 -    private const val MODULE_PROP = "META-INF/xposed/module.prop"
-+    private const val MODERN_ENTRY = "META-INF/runtime/java_init.list"
-+    private const val SCOPE_ENTRY = "META-INF/runtime/scope.list"
-+    private const val MODULE_PROP = "META-INF/runtime/module.prop"
      private const val LEGACY_MIN_VERSION = "xposedminversion"
      private const val LEGACY_SCOPE = "xposedscope"
      private const val LEGACY_DESCRIPTION = "xposeddescription"
+@@ -77,12 +74,16 @@ object ModuleDetection {
+             val modern =
+                 runCatching {
+                         ZipFile(apk).use { zip ->
+-                            if (zip.getEntry(MODERN_ENTRY) == null) return@use null
++                            val metadataPath = when {
++                                zip.getEntry("META-INF/runtime/java_init.list") != null -> "META-INF/runtime"
++                                zip.getEntry("META-INF/xposed/java_init.list") != null -> "META-INF/xposed"
++                                else -> return@use null
++                            }
+ 
+                             var minApi = 0
+                             var targetApi = 0
+                             var static = false
+-                            zip.getEntry(MODULE_PROP)?.let { entry ->
++                            zip.getEntry("$metadataPath/module.prop")?.let { entry ->
+                                 // A malformed module.prop must cost these fields, not the whole
+                                 // module — Properties.load throws on a bad unicode escape.
+                                 runCatching {
+@@ -104,7 +105,7 @@ object ModuleDetection {
+                             }
+ 
+                             val scope =
+-                                zip.getEntry(SCOPE_ENTRY)?.let { entry ->
++                                zip.getEntry("$metadataPath/scope.list")?.let { entry ->
+                                     zip.getInputStream(entry)
+                                         .bufferedReader()
+                                         .readLines()
 diff --git a/native/include/jni/resources_hook.h b/native/include/jni/resources_hook.h
 index 5d2bfb1a..5af766c1 100644
 --- a/native/include/jni/resources_hook.h
@@ -693,6 +722,7 @@ index f41c2a66..5981dd36 100644
          // Standard Xposed module loading for third-party apps
 -        Utils.logV("Loading Vector/Xposed for $niceName (UID: ${Process.myUid()})")
 +        Utils.logV("Loading runtime modules for $niceName (UID: ${Process.myUid()})")
-         Startup.bootstrapXposed(isSystem && isLateInject)
+         Startup.bootstrapRuntime(isSystem && isLateInject)
      }
  }
+

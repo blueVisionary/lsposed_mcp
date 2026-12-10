@@ -36,6 +36,13 @@ public class RuntimeEntry extends XposedModule {
     private final Map<String, Long> mockDeadlinesNanos = new HashMap<>();
     private final Map<String, JSONObject> tasks = new HashMap<>();
     private final Map<String, String> ruleStates = new HashMap<>();
+    private final Map<String, String> ruleErrors = new HashMap<>();
+    private final Set<String> restartTasks = new HashSet<>();
+    private long captureEpoch;
+    private int captureState;
+    private boolean captureRequested;
+    private boolean captureRetryScheduled;
+    private final Set<String> jniSubscribers = new HashSet<>();
     private volatile LocalSocket socket;
     private volatile DataOutputStream output;
     private volatile ClassLoader targetLoader;
@@ -157,11 +164,11 @@ public class RuntimeEntry extends XposedModule {
             }
         }
         synchronized (tasks) {
+            captureEpoch++;
             Set<String> removed = new HashSet<>(tasks.keySet());
             removed.removeAll(next.keySet());
             for (String taskId : removed) {
                 unhookTask(taskId);
-                sendStatus(taskId, "stopped");
             }
             for (Map.Entry<String, JSONObject> entry : next.entrySet()) {
                 JSONObject previous = tasks.get(entry.getKey());
@@ -171,6 +178,10 @@ public class RuntimeEntry extends XposedModule {
             }
             tasks.clear();
             tasks.putAll(next);
+            updateJniCapture();
+            for (String taskId : removed) {
+                sendStatus(taskId, restartTasks.contains(taskId) ? "restart_required" : "stopped");
+            }
             mockDeadlinesNanos.clear();
             long nowSeconds = System.currentTimeMillis() / 1000L;
             for (Map.Entry<String, JSONObject> entry : tasks.entrySet()) {
@@ -181,8 +192,9 @@ public class RuntimeEntry extends XposedModule {
             for (JSONObject task : tasks.values()) {
                 String state = task.optString("state");
                 if ("stopping".equals(state) || "stopped".equals(state)) {
-                    unhookTask(task.optString("task_id"));
-                    sendStatus(task.optString("task_id"), "stopped");
+                    String taskId = task.optString("task_id");
+                    boolean stopped = unhookTask(taskId);
+                    sendStatus(taskId, stopped ? "stopped" : "restart_required");
                 }
             }
         }
@@ -191,13 +203,16 @@ public class RuntimeEntry extends XposedModule {
 
     private void installSnapshot() {
         ClassLoader loader = targetLoader;
-        if (loader == null) return;
         synchronized (tasks) {
             for (JSONObject task : tasks.values()) {
                 String state = task.optString("state");
                 if ("stopping".equals(state) || "stopped".equals(state)
                         || "failed".equals(state)) continue;
                 String taskId = task.optString("task_id");
+                if (restartTasks.contains(taskId)) {
+                    sendStatus(taskId, "restart_required");
+                    continue;
+                }
                 JSONArray rules = task.optJSONArray("rules");
                 if (rules == null) continue;
                 boolean failed = false;
@@ -205,13 +220,17 @@ public class RuntimeEntry extends XposedModule {
                 for (int index = 0; index < rules.length(); index++) {
                     JSONObject rule = rules.optJSONObject(index);
                     if (rule == null) continue;
+                    String key = taskId + ":" + rule.optString("ruleId");
                     try {
                         boolean installed = installRule(taskId, rule, task.optLong("expires"), loader);
-                        ruleStates.put(taskId + ":" + rule.optString("ruleId"), installed ? "installed" : "pending_load");
+                        ruleStates.put(key, installed ? "installed"
+                                : "jni_register".equals(rule.optString("kind")) ? "pending_init" : "pending_load");
+                        ruleErrors.remove(key);
                         if (!installed) pending = true;
                     } catch (Throwable error) {
                         failed = true;
-                        ruleStates.put(taskId + ":" + rule.optString("ruleId"), "failed");
+                        ruleStates.put(key, "failed");
+                        ruleErrors.put(key, error.toString());
                         try {
                             emit(taskId, new JSONObject().put("kind", "hook_error")
                                     .put("ruleId", rule.optString("ruleId"))
@@ -221,9 +240,10 @@ public class RuntimeEntry extends XposedModule {
                         }
                     }
                 }
-                sendStatus(taskId, failed ? "partial" : pending ? "pending_load" : "running");
+                sendStatus(taskId, restartTasks.contains(taskId) ? "restart_required"
+                        : failed ? "partial" : pending ? "pending_load" : "running");
             }
-            afterSnapshotInstalled(new ArrayList<>(tasks.values()));
+            if (loader != null) afterSnapshotInstalled(new ArrayList<>(tasks.values()));
         }
     }
 
@@ -235,21 +255,35 @@ public class RuntimeEntry extends XposedModule {
         String key = taskId + ":" + ruleId;
         if (javaHooks.containsKey(key)) return true;
         String kind = rule.getString("kind");
-        if ("jni_register".equals(kind)) return true;
+        if (expires <= System.currentTimeMillis() / 1000L) return false;
+        if ("jni_register".equals(kind)) {
+            if (captureState == 1) return true;
+            if (captureState == 2) return false;
+            throw new IllegalStateException(captureState == -2
+                    ? "JNI capture Hook installation failed" : "JNI capture is unavailable");
+        }
         if ("native".equals(kind)) {
+            String nativeKey = key + ":" + tasks.get(taskId).optInt("generation");
+            if (nativeHooks.contains(nativeKey)) return !pendingNativeHooks.contains(nativeKey);
             if (!nativeReady) throw new IllegalStateException("native monitor is unavailable");
             JSONObject target = rule.getJSONObject("target");
             int installed = nativeInstall(
-                    key, target.getString("library"), target.optString("symbol"),
+                    nativeKey, target.getString("library"), target.optString("symbol"),
                     target.optLong("offset", -1), target.optString("buildId"),
                     target.optString("signature"), rule.optString("action", "observe"),
-                    rule.optInt("value"), Math.min(expires, mockExpiry(taskId)));
+                    rule.optInt("value"), "observe".equals(rule.optString("action", "observe"))
+                            ? expires : Math.min(expires, mockExpiry(taskId)));
             if (installed == 0) throw new IllegalStateException("native symbol or signature unavailable");
-            nativeHooks.add(key);
-            if (installed == 2) pendingNativeHooks.add(key);
-            else pendingNativeHooks.remove(key);
+            if (installed == 3) {
+                restartTasks.add(taskId);
+                throw new IllegalStateException("native Hook requires target process restart");
+            }
+            nativeHooks.add(nativeKey);
+            if (installed == 2) pendingNativeHooks.add(nativeKey);
+            else pendingNativeHooks.remove(nativeKey);
             return installed == 1;
         }
+        if (loader == null) return false;
         JSONObject target = rule.getJSONObject("target");
         Class<?> targetClass = resolveTargetClass(target.getString("class"), loader);
         Method selected = null;
@@ -262,14 +296,19 @@ public class RuntimeEntry extends XposedModule {
         }
         if (selected == null) throw new NoSuchMethodException(target.toString());
         Method method = selected;
+        int generation = tasks.get(taskId).optInt("generation");
         javaHooks.put(key, hook(method).setId(key)
                 .setExceptionMode(XposedInterface.ExceptionMode.PASSTHROUGH).intercept(chain -> {
             long started = System.nanoTime();
             String action = rule.optString("action", "observe");
             JSONObject currentTask;
-            synchronized (tasks) { currentTask = tasks.get(taskId); }
-            if (currentTask == null || currentTask.optLong("expires") <= System.currentTimeMillis() / 1000L
-                    || "stopping".equals(currentTask.optString("state"))) return chain.proceed();
+            boolean active;
+            synchronized (tasks) {
+                currentTask = tasks.get(taskId);
+                active = currentTask != null && taskActive(currentTask)
+                        && currentTask.optInt("generation") == generation;
+            }
+            if (!active) return chain.proceed();
             Long mockDeadline;
             synchronized (tasks) { mockDeadline = mockDeadlinesNanos.get(taskId); }
             if (!"observe".equals(action)
@@ -314,7 +353,12 @@ public class RuntimeEntry extends XposedModule {
                     event.put("result", String.valueOf(result).substring(0,
                             Math.min(256, String.valueOf(result).length())));
                 }
-                emit(taskId, event);
+                synchronized (tasks) {
+                    JSONObject latest = tasks.get(taskId);
+                    if (latest != null && taskActive(latest) && latest.optInt("generation") == generation) {
+                        emit(taskId, event);
+                    }
+                }
             }
         }));
         return true;
@@ -324,21 +368,85 @@ public class RuntimeEntry extends XposedModule {
         return Class.forName(name, false, loader);
     }
 
-    private void unhookTask(String taskId) {
+    private boolean unhookTask(String taskId) {
         ruleStates.keySet().removeIf(key -> key.startsWith(taskId + ":"));
+        ruleErrors.keySet().removeIf(key -> key.startsWith(taskId + ":"));
         List<String> keys = new ArrayList<>(javaHooks.keySet());
         for (String key : keys) {
             if (key.startsWith(taskId + ":")) {
-                javaHooks.remove(key).unhook();
+                try {
+                    javaHooks.get(key).unhook();
+                    javaHooks.remove(key);
+                } catch (Throwable error) {
+                    restartTasks.add(taskId);
+                    ruleErrors.put(key, error.toString());
+                }
             }
         }
         Set<String> nativeKeys = new HashSet<>(nativeHooks);
         for (String key : nativeKeys) {
             if (key.startsWith(taskId + ":")) {
-                if (nativeReady) nativeRemove(key);
-                nativeHooks.remove(key);
+                if (nativeReady && nativeRemove(key) == 0) nativeHooks.remove(key);
+                else restartTasks.add(taskId);
                 pendingNativeHooks.remove(key);
             }
+        }
+        return !restartTasks.contains(taskId);
+    }
+
+    private boolean taskActive(JSONObject task) {
+        String state = task.optString("state");
+        return !"stopping".equals(state) && !"stopped".equals(state) && !"failed".equals(state)
+                && !restartTasks.contains(task.optString("task_id"))
+                && task.optLong("expires") > System.currentTimeMillis() / 1000L;
+    }
+
+    private void updateJniCapture() {
+        long expires = 0;
+        Set<String> subscribers = new HashSet<>();
+        for (JSONObject task : tasks.values()) {
+            if (!taskActive(task)) continue;
+            JSONArray rules = task.optJSONArray("rules");
+            for (int index = 0; rules != null && index < rules.length(); index++) {
+                JSONObject rule = rules.optJSONObject(index);
+                if (rule != null && "jni_register".equals(rule.optString("kind"))) {
+                    expires = Math.max(expires, task.optLong("expires"));
+                    subscribers.add(task.optString("task_id"));
+                }
+            }
+        }
+        captureRequested = expires != 0;
+        captureState = nativeReady ? nativeSetJniCapture(captureRequested, captureEpoch,
+                Math.max(0, expires * 1000L - System.currentTimeMillis())) : captureRequested ? -1 : 0;
+        if (!captureRequested && captureState == 3) {
+            restartTasks.addAll(jniSubscribers);
+        }
+        jniSubscribers.clear();
+        jniSubscribers.addAll(subscribers);
+        if (captureRequested && captureState == 2 && !captureRetryScheduled) {
+            captureRetryScheduled = true;
+            Thread retry = new Thread(() -> {
+                try {
+                    for (int attempt = 0; attempt < 50; attempt++) {
+                        Thread.sleep(100);
+                        synchronized (tasks) {
+                            if (!captureRequested) return;
+                            updateJniCapture();
+                            if (captureState != 2) { installSnapshot(); return; }
+                        }
+                    }
+                    synchronized (tasks) {
+                        captureState = -1;
+                        installSnapshot();
+                    }
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    synchronized (tasks) { captureRetryScheduled = false; }
+                }
+            }, "runtime-init");
+            retry.setDaemon(true);
+            retry.start();
         }
     }
 
@@ -384,7 +492,14 @@ public class RuntimeEntry extends XposedModule {
     private void sendStatus(String taskId, String state) {
         try {
             JSONObject status = new JSONObject().put("type", "hookStatus")
-                    .put("taskId", taskId).put("state", state);
+                    .put("taskId", taskId).put("state", state)
+                    .put("jniCaptureState", captureState == 1 ? "installed"
+                            : captureState == 2 ? "pending_init" : captureState == 3 ? "restart_required"
+                            : captureState < 0 ? "failed" : "disabled")
+                    .put("jniCaptureShared", captureRequested);
+            if ("restart_required".equals(state)) {
+                status.put("reason", "Hook removal cannot be confirmed safely; target process restart required");
+            }
             synchronized (tasks) {
                 JSONObject task = tasks.get(taskId);
                 if (task != null) {
@@ -393,9 +508,12 @@ public class RuntimeEntry extends XposedModule {
                     JSONArray rules = task.optJSONArray("rules");
                     for (int index = 0; rules != null && index < rules.length(); index++) {
                         String ruleId = rules.getJSONObject(index).optString("ruleId");
-                        states.put(new JSONObject().put("ruleId", ruleId)
+                        JSONObject ruleStatus = new JSONObject().put("ruleId", ruleId)
                                 .put("state", "stopped".equals(state) ? "stopped"
-                                        : ruleStates.getOrDefault(taskId + ":" + ruleId, "pending")));
+                                        : ruleStates.getOrDefault(taskId + ":" + ruleId, "pending"));
+                        String error = ruleErrors.get(taskId + ":" + ruleId);
+                        if (error != null) ruleStatus.put("reason", error);
+                        states.put(ruleStatus);
                     }
                     status.put("rules", states);
                 }
@@ -451,12 +569,14 @@ public class RuntimeEntry extends XposedModule {
         }
     }
 
-    private static void reportNativeRegistration(String className, String name, String signature,
+    private static void reportNativeRegistration(long epoch, String className, String name, String signature,
                                                   String library, long offset, String buildId) {
         RuntimeEntry module = instance;
         if (module == null) return;
         synchronized (module.tasks) {
+            if (epoch != module.captureEpoch) return;
             for (JSONObject task : module.tasks.values()) {
+                if (!module.taskActive(task)) continue;
                 JSONArray rules = task.optJSONArray("rules");
                 if (rules == null) continue;
                 for (int index = 0; index < rules.length(); index++) {
@@ -477,26 +597,34 @@ public class RuntimeEntry extends XposedModule {
     private static void reportNativeCall(String key, int result) {
         RuntimeEntry module = instance;
         if (module == null) return;
-        String[] parts = key.split(":", 2);
-        if (parts.length != 2) return;
-        try {
-            module.emit(parts[0], new JSONObject().put("kind", "native_call")
-                    .put("ruleId", parts[1]).put("result", result));
-        } catch (Exception error) { Log.w(TAG, "Native event encoding failed", error); }
+        String[] parts = nativeKeyParts(key);
+        if (parts == null) return;
+        synchronized (module.tasks) {
+            JSONObject task = module.tasks.get(parts[0]);
+            if (task == null || !module.taskActive(task) || !module.nativeHooks.contains(key)) return;
+            try {
+                module.emit(parts[0], new JSONObject().put("kind", "native_call")
+                        .put("ruleId", parts[1]).put("result", result));
+            } catch (Exception error) { Log.w(TAG, "Native event encoding failed", error); }
+        }
     }
 
     private static void reportNativeInstalled(String key) {
         RuntimeEntry module = instance;
         if (module == null) return;
         synchronized (module.tasks) {
+            String[] parts = nativeKeyParts(key);
+            if (parts == null) return;
+            JSONObject task = module.tasks.get(parts[0]);
+            if (task == null || !module.taskActive(task) || !module.nativeHooks.contains(key)) return;
             module.pendingNativeHooks.remove(key);
-            module.ruleStates.put(key, "installed");
-            String[] parts = key.split(":", 2);
-            if (parts.length != 2) return;
+            module.ruleStates.put(parts[0] + ":" + parts[1], "installed");
             boolean remaining = false;
             boolean failed = false;
             for (Map.Entry<String, String> entry : module.ruleStates.entrySet()) {
-                if (entry.getKey().startsWith(parts[0] + ":") && "failed".equals(entry.getValue())) failed = true;
+                if (!entry.getKey().startsWith(parts[0] + ":")) continue;
+                if ("failed".equals(entry.getValue())) failed = true;
+                if (entry.getValue().startsWith("pending")) remaining = true;
             }
             for (String pending : module.pendingNativeHooks) {
                 if (pending.startsWith(parts[0] + ":")) remaining = true;
@@ -505,8 +633,16 @@ public class RuntimeEntry extends XposedModule {
         }
     }
 
+    private static String[] nativeKeyParts(String key) {
+        int first = key.indexOf(':');
+        int last = key.lastIndexOf(':');
+        if (first < 0 || last <= first) return null;
+        return new String[]{key.substring(0, first), key.substring(first + 1, last), key.substring(last + 1)};
+    }
+
     private static native int nativeInstall(String key, String library, String symbol,
                                                 long offset, String buildId, String signature,
                                                 String action, int value, long expiresEpoch);
-    private static native void nativeRemove(String key);
+    private static native int nativeRemove(String key);
+    private static native int nativeSetJniCapture(boolean enabled, long epoch, long durationMillis);
 }

@@ -81,3 +81,46 @@ def test_coordinator_persists_and_deduplicates_agent_events(tmp_path: Path) -> N
             await server.wait_closed()
 
     asyncio.run(scenario())
+
+
+def test_timeout_has_context_and_late_response_does_not_match_next_request() -> None:
+    async def scenario() -> None:
+        from lsposed_mcp.protocol import AgentError
+        import pytest
+
+        received = []
+
+        async def handler(reader, writer):
+            try:
+                first = await read_frame(reader)
+                received.append(first['action'])
+                await asyncio.sleep(0.05)
+                await write_frame(writer, {'type': 'response', 'id': first['id'],
+                                          'ok': True, 'result': {'late': True}})
+                second = await read_frame(reader)
+                received.append(second['action'])
+                await write_frame(writer, {'type': 'response', 'id': second['id'],
+                                          'ok': True, 'result': {'state': 'running'}})
+                await reader.read()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        server = await asyncio.start_server(handler, '127.0.0.1', 0)
+        client = AgentClient('127.0.0.1', server.sockets[0].getsockname()[1],
+                             'phone', b'', None, lambda frame: asyncio.sleep(0))
+        client.reader, client.writer = await asyncio.open_connection(client.host, client.port)
+        client.receiver = asyncio.create_task(client._receive())
+        try:
+            with pytest.raises(AgentError, match="startAnalysis.*timed out after 0.01s.*may still"):
+                await client.call('startAnalysis', {}, timeout=0.01)
+            assert not client.pending
+            assert await client.call('taskStatus', {}, timeout=1) == {'state': 'running'}
+            assert received == ['startAnalysis', 'taskStatus']
+            assert not client.pending
+        finally:
+            await client.close()
+            server.close()
+            await server.wait_closed()
+
+    asyncio.run(scenario())
