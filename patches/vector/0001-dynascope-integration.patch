@@ -33,16 +33,14 @@ index 8786ab82..af834419 100644
    fun ls(@Parameters(index = "0", paramLabel = "MODULE_PKG") modulePkg: String): Int {
      val req = CliRequest(command = "scope", action = "ls", targets = listOf(modulePkg))
 diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt
-index b79aa118..3fcb59b7 100644
+index b79aa118..cba7d46f 100644
 --- a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt
 +++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt
-@@ -585,7 +585,8 @@ object ConfigCache {
-     return apks.firstOrNull { apk ->
+@@ -586,6 +586,7 @@ object ConfigCache {
        runCatching {
              java.util.zip.ZipFile(apk).use { zip ->
--              zip.getEntry("META-INF/xposed/java_init.list") != null ||
-+              zip.getEntry("META-INF/runtime/java_init.list") != null ||
-+                  zip.getEntry("META-INF/xposed/java_init.list") != null ||
+               zip.getEntry("META-INF/xposed/java_init.list") != null ||
++                  zip.getEntry("META-INF/runtime/java_init.list") != null ||
                    zip.getEntry("assets/xposed_init") != null
              }
            }
@@ -68,20 +66,20 @@ index fe4a4e5e..26bed025 100644
      val isCacheReady: Boolean = false,
      val managerUid: Int = -1,
 diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/FileSystem.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/FileSystem.kt
-index b4479fd9..f5bfe69a 100644
+index b4479fd9..6410555b 100644
 --- a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/FileSystem.kt
 +++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/FileSystem.kt
-@@ -75,6 +75,10 @@ val ModuleLoad.apkOrNull: ModuleCode?
-   get() = (this as? ModuleLoad.Loaded)?.apk
+@@ -229,6 +229,10 @@ object FileSystem {
+     return memory
+   }
  
- object FileSystem {
 +  private fun moduleMetadataPath(zip: ZipFile): String =
-+      if (zip.getEntry("META-INF/runtime/java_init.list") != null) "META-INF/runtime"
-+      else "META-INF/xposed"
++      if (zip.getEntry("META-INF/xposed/java_init.list") != null) "META-INF/xposed"
++      else "META-INF/runtime"
 +
-   val basePath: Path = Paths.get("/data/adb/lspd")
-   val logDirPath: Path = basePath.resolve("log")
-   val oldLogDirPath: Path = basePath.resolve("log.old")
+   /**
+    * The packages a module claims, when its module.prop fixes the scope. Null when it does not, so
+    * a caller can tell "claims nothing" from "claims no restriction".
 @@ -241,15 +245,16 @@ object FileSystem {
    fun readStaticScope(apkPath: String): Set<String>? =
        runCatching {
@@ -163,6 +161,21 @@ index 914317aa..45687de7 100644
    /**
     * Drops every scope row of [packageName] outside [claimed]. Called from within a cache update, so
     * it deliberately does not ask for another one.
+diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/env/Dex2OatServer.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/env/Dex2OatServer.kt
+index 7db27300..50f822b7 100644
+--- a/daemon/src/main/kotlin/org/matrix/vector/daemon/env/Dex2OatServer.kt
++++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/env/Dex2OatServer.kt
+@@ -135,8 +135,8 @@ object Dex2OatServer {
+       checkAndAddDex2Oat("/apex/com.android.art/bin/dex2oatd64")
+     }
+ 
+-    openDex2oat(4, "/data/adb/modules/zygisk_vector/bin/liboat_hook32.so")
+-    openDex2oat(5, "/data/adb/modules/zygisk_vector/bin/liboat_hook64.so")
++    openDex2oat(4, "/data/adb/modules/rtvector/bin/liboat_hook32.so")
++    openDex2oat(5, "/data/adb/modules/rtvector/bin/liboat_hook64.so")
+   }
+ 
+   private fun hasSePolicyErrors(): Boolean {
 diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/CliHandler.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/CliHandler.kt
 index ffedb0e9..f94d207a 100644
 --- a/daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/CliHandler.kt
@@ -352,29 +365,29 @@ index d2c37bd0..6aafb198 100644
          } catch (Throwable throwable) {
              XposedBridge.log(throwable);
 diff --git a/manager-ui/src/main/kotlin/org/matrix/vector/ui/module/ModuleDetection.kt b/manager-ui/src/main/kotlin/org/matrix/vector/ui/module/ModuleDetection.kt
-index 539a5166..96c5621a 100644
+index 539a5166..ef111dee 100644
 --- a/manager-ui/src/main/kotlin/org/matrix/vector/ui/module/ModuleDetection.kt
 +++ b/manager-ui/src/main/kotlin/org/matrix/vector/ui/module/ModuleDetection.kt
-@@ -52,9 +52,6 @@ object ModuleDetection {
+@@ -52,9 +52,7 @@ object ModuleDetection {
  
      private const val TAG = "ModuleDetection"
  
 -    private const val MODERN_ENTRY = "META-INF/xposed/java_init.list"
 -    private const val SCOPE_ENTRY = "META-INF/xposed/scope.list"
 -    private const val MODULE_PROP = "META-INF/xposed/module.prop"
++    private val METADATA_PATHS = listOf("META-INF/xposed", "META-INF/runtime")
      private const val LEGACY_MIN_VERSION = "xposedminversion"
      private const val LEGACY_SCOPE = "xposedscope"
      private const val LEGACY_DESCRIPTION = "xposeddescription"
-@@ -77,12 +74,16 @@ object ModuleDetection {
+@@ -77,12 +75,15 @@ object ModuleDetection {
              val modern =
                  runCatching {
                          ZipFile(apk).use { zip ->
 -                            if (zip.getEntry(MODERN_ENTRY) == null) return@use null
-+                            val metadataPath = when {
-+                                zip.getEntry("META-INF/runtime/java_init.list") != null -> "META-INF/runtime"
-+                                zip.getEntry("META-INF/xposed/java_init.list") != null -> "META-INF/xposed"
-+                                else -> return@use null
-+                            }
++                            val metadataPath =
++                                METADATA_PATHS.firstOrNull {
++                                    zip.getEntry("$it/java_init.list") != null
++                                } ?: return@use null
  
                              var minApi = 0
                              var targetApi = 0
@@ -493,24 +506,26 @@ index c90f2a1e..6748249b 100644
      xtypearray_builder.setSuperClass(TypeDescriptor::FromClassname(ta_super));
  
 diff --git a/services/daemon-service/src/main/aidl/org/matrix/vector/ipc/ModuleCode.aidl b/services/daemon-service/src/main/aidl/org/matrix/vector/ipc/ModuleCode.aidl
-index deb2767b..2c3ed84d 100644
+index deb2767b..5ae63e28 100644
 --- a/services/daemon-service/src/main/aidl/org/matrix/vector/ipc/ModuleCode.aidl
 +++ b/services/daemon-service/src/main/aidl/org/matrix/vector/ipc/ModuleCode.aidl
-@@ -4,7 +4,7 @@ package org.matrix.vector.ipc;
+@@ -4,7 +4,8 @@ package org.matrix.vector.ipc;
   * One generation of a module's executable code, as the daemon read it out of the module APK.
   *
   * <p>Named for what it is rather than where it came from: it is no longer "an APK" in any useful
 - * sense - the dex lives in shared memory, the entry lists come from {@code META-INF/xposed/}, and
-+ * sense - the dex lives in shared memory, the entry lists come from {@code META-INF/runtime/}, and
++ * sense - the dex lives in shared memory, the entry lists come from {@code META-INF/xposed/}
++ * (or the compatible {@code META-INF/runtime/} path), and
   * two of the fields are policy read out of {@code module.prop}. A hot reload consists of handing an
   * injected process a second one of these for a module it has already loaded.</p>
   */
-@@ -17,7 +17,7 @@ parcelable ModuleCode {
+@@ -17,7 +18,8 @@ parcelable ModuleCode {
  
      /**
       * Fully qualified names of the module's Java entry classes, from
 -     * {@code META-INF/xposed/java_init.list} (or {@code assets/xposed_init} for a legacy module).
-+     * {@code META-INF/runtime/java_init.list} (or {@code assets/xposed_init} for a legacy module).
++     * {@code META-INF/xposed/java_init.list}, the compatible {@code META-INF/runtime/java_init.list},
++     * or {@code assets/xposed_init} for a legacy module.
       *
       * <p>The API requires at least one, and specifies hot reload only for modules that declare
       * <b>exactly</b> one - a module with several has no single entry to hand the reload to, and
@@ -665,6 +680,31 @@ index 09ccb5d6..954fa87f 100644
 -     */
 -    @JvmStatic external fun legacyApiPrefixes(): Array<String>
  }
+diff --git a/zygisk/module/cli b/zygisk/module/cli
+index f4ade4f1..23626eb9 100644
+--- a/zygisk/module/cli
++++ b/zygisk/module/cli
+@@ -8,8 +8,8 @@ if [ -r "$tmpDaemonApk" ]; then
+ else
+ 	dex_path=""
+ 	for DEXDIR in /data/adb/modules $(magisk --path 2>/dev/null)/.magisk/modules; do
+-		if [ -d "$DEXDIR/zygisk_vector" ]; then
+-			dex_path="$DEXDIR/zygisk_vector"
++		if [ -d "$DEXDIR/rtvector" ]; then
++			dex_path="$DEXDIR/rtvector"
+ 			break
+ 		fi
+ 	done
+diff --git a/zygisk/module/module.prop b/zygisk/module/module.prop
+index cd9b9791..4ccacd52 100644
+--- a/zygisk/module/module.prop
++++ b/zygisk/module/module.prop
+@@ -1,4 +1,4 @@
+-id=zygisk_vector
++id=rtvector
+ name=Vector
+ version=${versionName} (${versionCode}-${versionHash})
+ versionCode=${versionCode}
 diff --git a/zygisk/src/main/cpp/CMakeLists.txt b/zygisk/src/main/cpp/CMakeLists.txt
 index 52a4794f..eae12ad7 100644
 --- a/zygisk/src/main/cpp/CMakeLists.txt
@@ -722,7 +762,6 @@ index f41c2a66..5981dd36 100644
          // Standard Xposed module loading for third-party apps
 -        Utils.logV("Loading Vector/Xposed for $niceName (UID: ${Process.myUid()})")
 +        Utils.logV("Loading runtime modules for $niceName (UID: ${Process.myUid()})")
-         Startup.bootstrapRuntime(isSystem && isLateInject)
+         Startup.bootstrapXposed(isSystem && isLateInject)
      }
  }
-

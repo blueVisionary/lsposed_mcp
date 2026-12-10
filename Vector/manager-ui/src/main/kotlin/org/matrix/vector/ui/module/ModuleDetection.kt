@@ -75,8 +75,8 @@ object ModuleDetection {
                 runCatching {
                         ZipFile(apk).use { zip ->
                             val metadataPath = when {
-                                zip.getEntry("META-INF/runtime/java_init.list") != null -> "META-INF/runtime"
                                 zip.getEntry("META-INF/xposed/java_init.list") != null -> "META-INF/xposed"
+                                zip.getEntry("META-INF/runtime/java_init.list") != null -> "META-INF/runtime"
                                 else -> return@use null
                             }
 

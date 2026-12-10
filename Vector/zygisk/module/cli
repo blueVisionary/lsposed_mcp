@@ -8,8 +8,8 @@ if [ -r "$tmpDaemonApk" ]; then
 else
 	dex_path=""
 	for DEXDIR in /data/adb/modules $(magisk --path 2>/dev/null)/.magisk/modules; do
-		if [ -d "$DEXDIR/zygisk_vector" ]; then
-			dex_path="$DEXDIR/zygisk_vector"
+		if [ -d "$DEXDIR/rtvector" ]; then
+			dex_path="$DEXDIR/rtvector"
 			break
 		fi
 	done

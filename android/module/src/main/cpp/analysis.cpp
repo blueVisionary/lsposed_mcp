@@ -168,7 +168,16 @@ static LibraryInfo library_named(const std::string &name) {
     return search.result;
 }
 
-static void report_call(const Rule &rule, int result) {
+static std::string safe_cstr(const void *value, size_t limit = 256) {
+    if (!value) return {};
+    const char *p = static_cast<const char *>(value);
+    size_t n = 0;
+    while (n < limit && p[n] != '\0') n++;
+    return std::string(p, n);
+}
+
+static void report_call(const Rule &rule, int result, const std::string &arg1 = {},
+                        const std::string &arg2 = {}) {
     if (!g_vm || !g_module_class || !g_report_native_call) return;
     JNIEnv *env = nullptr;
     bool attached = false;
@@ -177,10 +186,36 @@ static void report_call(const Rule &rule, int result) {
         attached = true;
     }
     jstring key = env->NewStringUTF(rule.key.c_str());
-    env->CallStaticVoidMethod(g_module_class, g_report_native_call, key, result);
+    jstring value1 = env->NewStringUTF(arg1.c_str());
+    jstring value2 = env->NewStringUTF(arg2.c_str());
+    env->CallStaticVoidMethod(g_module_class, g_report_native_call, key, result, value1, value2);
     env->DeleteLocalRef(key);
+    env->DeleteLocalRef(value1);
+    env->DeleteLocalRef(value2);
     if (env->ExceptionCheck()) env->ExceptionClear();
     if (attached) g_vm->DetachCurrentThread();
+}
+
+template <int Index>
+static int replacement_ptr_two(void *first, void *second) {
+    Rule &rule = g_rules[Index];
+    int result = reinterpret_cast<int (*)(void *, void *)>(rule.backup)(first, second);
+    if (rule.active.load(std::memory_order_acquire)
+            && monotonic_nanos() < rule.expires_ns.load(std::memory_order_acquire)) {
+        report_call(rule, result, {}, {});
+    }
+    return result;
+}
+
+template <int Index>
+static int replacement_ptr_one(void *first) {
+    Rule &rule = g_rules[Index];
+    int result = reinterpret_cast<int (*)(void *)>(rule.backup)(first);
+    if (rule.active.load(std::memory_order_acquire)
+            && monotonic_nanos() < rule.expires_ns.load(std::memory_order_acquire)) {
+        report_call(rule, result, {});
+    }
+    return result;
 }
 
 template <int Index>
@@ -225,8 +260,20 @@ static auto two_replacements(std::integer_sequence<int, Indices...>) {
     return std::array<void *, sizeof...(Indices)>{reinterpret_cast<void *>(&replacement_two<Indices>)...};
 }
 
+template <int... Indices>
+static auto ptr_two_replacements(std::integer_sequence<int, Indices...>) {
+    return std::array<void *, sizeof...(Indices)>{reinterpret_cast<void *>(&replacement_ptr_two<Indices>)...};
+}
+
+template <int... Indices>
+static auto ptr_one_replacements(std::integer_sequence<int, Indices...>) {
+    return std::array<void *, sizeof...(Indices)>{reinterpret_cast<void *>(&replacement_ptr_one<Indices>)...};
+}
+
 static const auto g_one = one_replacements(std::make_integer_sequence<int, kMaxRules>{});
 static const auto g_two = two_replacements(std::make_integer_sequence<int, kMaxRules>{});
+static const auto g_ptr_two = ptr_two_replacements(std::make_integer_sequence<int, kMaxRules>{});
+static const auto g_ptr_one = ptr_one_replacements(std::make_integer_sequence<int, kMaxRules>{});
 
 static bool install_rule(Rule &rule, int index) {
     if (!rule.active.load(std::memory_order_acquire)) return false;
@@ -252,7 +299,9 @@ static bool install_rule(Rule &rule, int index) {
     }
     auto numeric_address = reinterpret_cast<uintptr_t>(address);
     if (dl_iterate_phdr(executable_address, &numeric_address) != 1) return false;
-    void *replacement = rule.signature == "i32(i32)" ? g_one[index] : g_two[index];
+    void *replacement = rule.signature == "i32(i32)" ? g_one[index]
+            : rule.signature == "i32(ptr)" ? g_ptr_one[index]
+            : rule.signature == "i32(ptr,ptr)" ? g_ptr_two[index] : g_two[index];
     if (g_hook.load(std::memory_order_acquire)(address, replacement, &rule.backup) != 0
             || !rule.backup) return false;
     rule.address = address;
@@ -429,7 +478,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *) {
     g_report_registration = env->GetStaticMethodID(g_module_class, "reportNativeRegistration",
             "(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLjava/lang/String;)V");
     g_report_native_call = env->GetStaticMethodID(g_module_class, "reportNativeCall",
-            "(Ljava/lang/String;I)V");
+            "(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;)V");
     g_report_native_installed = env->GetStaticMethodID(g_module_class, "reportNativeInstalled",
             "(Ljava/lang/String;)V");
     return JNI_VERSION_1_6;
@@ -439,7 +488,8 @@ static jint native_install(
         JNIEnv *env, jclass, jstring key, jstring library, jstring symbol, jlong offset,
         jstring build_id_value, jstring signature, jstring action, jint value, jlong expires_epoch) {
     std::string requested_signature = string_from_jni(env, signature);
-    if (requested_signature != "i32(i32)" && requested_signature != "i32(i32,i32)") return 0;
+    if (requested_signature != "i32(i32)" && requested_signature != "i32(i32,i32)"
+            && requested_signature != "i32(ptr)" && requested_signature != "i32(ptr,ptr)") return 0;
     std::lock_guard<std::mutex> lock(g_rule_mutex);
     std::string requested_key = string_from_jni(env, key);
     std::string requested_library = string_from_jni(env, library);

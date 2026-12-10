@@ -1,4 +1,4 @@
-id=zygisk_vector
+id=rtvector
 name=Vector
 version=${versionName} (${versionCode}-${versionHash})
 versionCode=${versionCode}

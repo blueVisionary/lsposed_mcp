@@ -4,5 +4,10 @@
   "license": "GPL-3.0",
   "patches": [
     "0001-dynascope-integration.patch"
-  ]
+  ],
+  "submodule_patches": {
+    "external/lsplant": [
+      "0002-lsplant-neutral-defaults.patch"
+    ]
+  }
 }

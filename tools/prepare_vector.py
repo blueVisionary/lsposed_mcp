@@ -62,6 +62,26 @@ def main():
 
     if not arguments.check:
         subprocess.run(["git", "-C", str(target), "submodule", "update", "--init", "--recursive"], check=True)
+    for relative_path, names in upstream.get("submodule_patches", {}).items():
+        submodule = target / relative_path
+        patches = [str(PATCH_DIRECTORY / name) for name in names]
+        if not submodule.is_dir():
+            raise SystemExit(
+                f"Submodule is not initialized, cannot handle its patches: {submodule}")
+        applied = git(submodule, "apply", "--reverse", "--check", *patches, check=False)
+        if applied.returncode == 0:
+            continue
+        if arguments.check:
+            raise SystemExit(
+                "Submodule patches are missing or differ from the recorded changes: "
+                f"{relative_path}")
+        applicable = git(submodule, "apply", "--check", *patches, check=False)
+        if applicable.returncode:
+            raise SystemExit(
+                f"Cannot apply submodule patches for {relative_path}; existing files were preserved.\n"
+                + applicable.stderr)
+        git(submodule, "apply", *patches)
+        print(f"Applied submodule patches for {relative_path}.")
     print(f"Vector ready at {target} ({revision}).")
 
 

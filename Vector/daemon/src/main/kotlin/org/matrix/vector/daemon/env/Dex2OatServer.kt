@@ -135,8 +135,8 @@ object Dex2OatServer {
       checkAndAddDex2Oat("/apex/com.android.art/bin/dex2oatd64")
     }
 
-    openDex2oat(4, "/data/adb/modules/zygisk_vector/bin/liboat_hook32.so")
-    openDex2oat(5, "/data/adb/modules/zygisk_vector/bin/liboat_hook64.so")
+    openDex2oat(4, "/data/adb/modules/rtvector/bin/liboat_hook32.so")
+    openDex2oat(5, "/data/adb/modules/rtvector/bin/liboat_hook64.so")
   }
 
   private fun hasSePolicyErrors(): Boolean {

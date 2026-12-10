@@ -11,7 +11,9 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -300,6 +302,18 @@ public class RuntimeEntry extends XposedModule {
         javaHooks.put(key, hook(method).setId(key)
                 .setExceptionMode(XposedInterface.ExceptionMode.PASSTHROUGH).intercept(chain -> {
             long started = System.nanoTime();
+            JSONArray capturedArgs = null;
+            String receiverType = null;
+            if (rule.optBoolean("captureReceiverType")) {
+                Object receiver = chain.getThisObject();
+                receiverType = receiver == null ? "<static>" : receiver.getClass().getName();
+            }
+            if (rule.optBoolean("captureArgs")) {
+                capturedArgs = new JSONArray();
+                for (Object argument : chain.getArgs()) {
+                    capturedArgs.put(safeValue(argument, 0));
+                }
+            }
             String action = rule.optString("action", "observe");
             JSONObject currentTask;
             boolean active;
@@ -348,10 +362,52 @@ public class RuntimeEntry extends XposedModule {
                 event.put("method", method.getDeclaringClass().getName() + "." + method.getName());
                 event.put("durationNanos", System.nanoTime() - started);
                 event.put("thread", Thread.currentThread().getName());
+                if (capturedArgs != null) event.put("args", capturedArgs);
+                if (receiverType != null) event.put("receiverType", receiverType);
+                if ("io.flutter.embedding.engine.FlutterJNI".equals(method.getDeclaringClass().getName())
+                        && "updateSemantics".equals(method.getName())
+                        && chain.getArgs().size() > 1 && chain.getArgs().get(1) instanceof String[]) {
+                    Object semanticsBuffer = chain.getArgs().isEmpty() ? null : chain.getArgs().get(0);
+                    if (semanticsBuffer instanceof java.nio.ByteBuffer) {
+                        java.nio.ByteBuffer buffer = (java.nio.ByteBuffer) semanticsBuffer;
+                        event.put("semanticsBufferBytes", buffer.remaining());
+                        event.put("semanticsBufferPosition", buffer.position());
+                    }
+                    Object stringTable = chain.getArgs().get(1);
+                    event.put("semanticsStringCount", ((String[]) stringTable).length);
+                    if (chain.getArgs().size() > 2 && chain.getArgs().get(2) instanceof java.nio.ByteBuffer[]) {
+                        java.nio.ByteBuffer[] attrs = (java.nio.ByteBuffer[]) chain.getArgs().get(2);
+                        JSONArray attrSizes = new JSONArray();
+                        for (java.nio.ByteBuffer attr : attrs) {
+                            attrSizes.put(attr == null ? JSONObject.NULL : attr.remaining());
+                            if (attrSizes.length() >= 64) break;
+                        }
+                        event.put("semanticsAttributeCount", attrs.length);
+                        event.put("semanticsAttributeBytes", attrSizes);
+                    }
+                    JSONArray semanticMatches = new JSONArray();
+                    for (String item : (String[]) chain.getArgs().get(1)) {
+                        if (item != null && (item.contains("দুঃখিত") || item.contains("দেশ থেকে")
+                                || item.contains("country") || item.contains("Country"))) {
+                            semanticMatches.put(item.length() > 512 ? item.substring(0, 512) : item);
+                            if (semanticMatches.length() >= 12) break;
+                        }
+                    }
+                    if (semanticMatches.length() > 0) event.put("semanticStrings", semanticMatches);
+                }
                 if (thrown != null) event.put("exception", thrown.getClass().getName());
-                if (rule.optBoolean("captureResult") && result != null) {
-                    event.put("result", String.valueOf(result).substring(0,
-                            Math.min(256, String.valueOf(result).length())));
+                if (rule.optBoolean("captureResult")) {
+                    event.put("result", safeValue(result, 0));
+                }
+                if (rule.optBoolean("captureStack")) {
+                    JSONArray stack = new JSONArray();
+                    StackTraceElement[] trace = Thread.currentThread().getStackTrace();
+                    int count = 0;
+                    for (StackTraceElement frame : trace) {
+                        if (count++ >= 32) break;
+                        stack.put(frame.toString());
+                    }
+                    event.put("stack", stack);
                 }
                 synchronized (tasks) {
                     JSONObject latest = tasks.get(taskId);
@@ -460,6 +516,75 @@ public class RuntimeEntry extends XposedModule {
         for (Class<?> argument : method.getParameterTypes()) result.append(typeDescriptor(argument));
         result.append(')').append(typeDescriptor(method.getReturnType()));
         return result.toString();
+    }
+
+    private static Object safeValue(Object value, int depth) {
+        if (value == null) return JSONObject.NULL;
+        if (depth >= 3) return "<max-depth>";
+        try {
+            Class<?> type = value.getClass();
+            if (value instanceof android.view.View) {
+                android.view.View view = (android.view.View) value;
+                JSONObject summary = new JSONObject();
+                summary.put("class", type.getName());
+                summary.put("id", view.getId());
+                summary.put("contentDescription", String.valueOf(view.getContentDescription()));
+                return summary;
+            }
+            if (value instanceof android.view.WindowManager.LayoutParams) {
+                android.view.WindowManager.LayoutParams params =
+                        (android.view.WindowManager.LayoutParams) value;
+                return new JSONObject().put("class", type.getName())
+                        .put("type", params.type).put("flags", params.flags);
+            }
+            if ("W4.j".equals(type.getName())) {
+                JSONObject call = new JSONObject();
+                Field name = type.getDeclaredField("a");
+                Field arguments = type.getDeclaredField("b");
+                name.setAccessible(true);
+                arguments.setAccessible(true);
+                call.put("flutterMethod", safeValue(name.get(value), depth + 1));
+                call.put("flutterArgs", safeValue(arguments.get(value), depth + 1));
+                return call;
+            }
+            if (value instanceof CharSequence || value instanceof Number || value instanceof Boolean) {
+                String text = String.valueOf(value);
+                return text.length() <= 512 ? text : text.substring(0, 512) + "<truncated>";
+            }
+            if (value instanceof byte[]) {
+                byte[] bytes = (byte[]) value;
+                JSONObject summary = new JSONObject();
+                summary.put("type", "byte[]");
+                summary.put("length", bytes.length);
+                int limit = Math.min(bytes.length, 4096);
+                String encoded = Base64.getEncoder().encodeToString(java.util.Arrays.copyOf(bytes, limit));
+                summary.put("base64", encoded);
+                summary.put("truncated", bytes.length > limit);
+                return summary;
+            }
+            if (value instanceof Map<?, ?>) {
+                JSONObject object = new JSONObject();
+                int count = 0;
+                for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                    if (count++ >= 24) { object.put("<truncated>", true); break; }
+                    object.put(String.valueOf(entry.getKey()), safeValue(entry.getValue(), depth + 1));
+                }
+                return object;
+            }
+            if (value instanceof Iterable<?>) {
+                JSONArray array = new JSONArray();
+                int count = 0;
+                for (Object item : (Iterable<?>) value) {
+                    if (count++ >= 24) { array.put("<truncated>"); break; }
+                    array.put(safeValue(item, depth + 1));
+                }
+                return array;
+            }
+            String text = String.valueOf(value);
+            return text.length() <= 512 ? text : text.substring(0, 512) + "<truncated>";
+        } catch (Throwable error) {
+            return "<capture-error:" + error.getClass().getSimpleName() + ">";
+        }
     }
 
     private static String typeDescriptor(Class<?> type) {
@@ -594,7 +719,7 @@ public class RuntimeEntry extends XposedModule {
         }
     }
 
-    private static void reportNativeCall(String key, int result) {
+    private static void reportNativeCall(String key, int result, String arg1, String arg2) {
         RuntimeEntry module = instance;
         if (module == null) return;
         String[] parts = nativeKeyParts(key);
@@ -604,7 +729,9 @@ public class RuntimeEntry extends XposedModule {
             if (task == null || !module.taskActive(task) || !module.nativeHooks.contains(key)) return;
             try {
                 module.emit(parts[0], new JSONObject().put("kind", "native_call")
-                        .put("ruleId", parts[1]).put("result", result));
+                        .put("ruleId", parts[1]).put("result", result)
+                        .put("arg1", arg1 == null ? "" : arg1)
+                        .put("arg2", arg2 == null ? "" : arg2));
             } catch (Exception error) { Log.w(TAG, "Native event encoding failed", error); }
         }
     }

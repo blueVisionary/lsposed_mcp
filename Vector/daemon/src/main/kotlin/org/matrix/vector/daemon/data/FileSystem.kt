@@ -76,8 +76,8 @@ val ModuleLoad.apkOrNull: ModuleCode?
 
 object FileSystem {
   private fun moduleMetadataPath(zip: ZipFile): String =
-      if (zip.getEntry("META-INF/runtime/java_init.list") != null) "META-INF/runtime"
-      else "META-INF/xposed"
+      if (zip.getEntry("META-INF/xposed/java_init.list") != null) "META-INF/xposed"
+      else "META-INF/runtime"
 
   val basePath: Path = Paths.get("/data/adb/lspd")
   val logDirPath: Path = basePath.resolve("log")
