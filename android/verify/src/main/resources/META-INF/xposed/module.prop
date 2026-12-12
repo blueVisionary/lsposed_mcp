@@ -1,0 +1,4 @@
+targetApiVersion=102
+minApiVersion=102
+staticScope=false
+description=Verify LSPosed module loading and APK maps hiding

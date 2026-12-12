@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "LSPosedMcpAndroid"
-include(":agent", ":module", ":probe")
+include(":agent", ":module", ":probe", ":verify")
