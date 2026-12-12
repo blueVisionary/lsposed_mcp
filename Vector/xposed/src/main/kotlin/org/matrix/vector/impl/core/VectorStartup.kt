@@ -6,7 +6,6 @@ import android.os.IBinder
 import dalvik.system.DexFile
 import org.matrix.vector.util.Utils
 import org.matrix.vector.ipc.IFrameworkService
-import org.matrix.vector.impl.di.VectorBootstrap
 import org.matrix.vector.impl.hookers.*
 import org.matrix.vector.impl.hooks.VectorHookBuilder
 
@@ -24,15 +23,16 @@ object VectorStartup {
         service: IFrameworkService?,
     ) {
         VectorServiceClient.init(service, processName ?: "android")
+        VectorModuleManager.init(isSystem)
         VectorDeopter.deoptBootMethods()
     }
 
     /**
      * Registers a pre-built [LoadedApk] whose constructor ran before the hooks were installed -- the
      * LSPatch rootless target being the one case. Once tracked, [LoadedApkCreateAppFactoryHooker] and
-     * [LoadedApkCreateCLHooker] dispatch its `onPackageLoaded`/`onPackageReady` (and legacy
-     * `handleLoadPackage`) exactly once when its class loader is realized, with `onPackageLoaded`
-     * running *before* the app's `AppComponentFactory` static initializer.
+     * [LoadedApkCreateCLHooker] dispatch its `onPackageLoaded`/`onPackageReady` exactly once when
+     * its class loader is realized, with `onPackageLoaded` running *before* the app's
+     * `AppComponentFactory` static initializer.
      */
     @JvmStatic
     fun trackLoadedApk(loadedApk: Any) {
@@ -103,7 +103,7 @@ object VectorStartup {
                     // dispatchSystemServerLoaded below would notify an empty module set.
                     val activityThread = ActivityThread.currentActivityThread()
                     if (activityThread != null) {
-                        VectorBootstrap.withLegacy { it.loadModules(activityThread) }
+                        VectorModuleManager.loadModules(activityThread)
                     } else {
                         Utils.logW(
                             "Late system server injection: no current ActivityThread, modules cannot be loaded"

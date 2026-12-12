@@ -12,7 +12,6 @@ import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import org.matrix.vector.util.Utils
-import org.matrix.vector.impl.di.VectorBootstrap
 import org.matrix.vector.nativebridge.HookBridge
 
 /**
@@ -116,7 +115,6 @@ class VectorHookBuilder(
     private fun register(record: VectorHookRecord, moduleId: String?): HookHandle {
         if (
             !HookBridge.hookMethod(
-                true,
                 origin,
                 VectorNativeHooker::class.java,
                 record.priority,
@@ -162,31 +160,17 @@ class VectorNativeHooker<T : Executable>(private val method: T) {
         val thisObject = if (isStatic) null else args[0]
         val actualArgs = if (isStatic) args else args.sliceArray(1 until args.size)
 
-        // Null means every hook was removed after this trampoline was entered.
-        val snapshots =
+        val hooks =
             HookBridge.callbackSnapshot(VectorHookRecord::class.java, method)
+                ?.filterIsInstance<VectorHookRecord>()
+                ?.toTypedArray()
                 ?: return invokeOriginalSafely(thisObject, actualArgs)
+        if (hooks.isEmpty()) return invokeOriginalSafely(thisObject, actualArgs)
 
-        @Suppress("UNCHECKED_CAST") val modernHooks = snapshots[0] as Array<VectorHookRecord>
-        val legacyHooks = snapshots[1]
-
-        // Fast path: No hooks active
-        if (modernHooks.isEmpty() && legacyHooks.isEmpty()) {
-            return invokeOriginalSafely(thisObject, actualArgs)
-        }
-
-        val terminal: (Any?, Array<Any?>) -> Any? = { tObj, tArgs ->
-            val delegate = VectorBootstrap.delegate
-            if (legacyHooks.isNotEmpty() && delegate != null) {
-                delegate.processLegacyHook(method, tObj, tArgs, legacyHooks) {
-                    invokeOriginalSafely(tObj, tArgs)
-                }
-            } else {
+        val rootChain =
+            VectorChain(method, thisObject, actualArgs, hooks, 0) { tObj, tArgs ->
                 invokeOriginalSafely(tObj, tArgs)
             }
-        }
-
-        val rootChain = VectorChain(method, thisObject, actualArgs, modernHooks, 0, terminal)
 
         val result = rootChain.proceed()
 

@@ -20,9 +20,6 @@ interface IFrameworkService {
     /** Whether the user has asked the framework to keep quiet in the log. */
     boolean isLogMuted();
 
-    /** The legacy (de.robv) modules in scope for this process. */
-    List<LoadedModule> getLegacyModules();
-
     /**
      * The libxposed modules in scope for this process.
      *
@@ -36,9 +33,6 @@ interface IFrameworkService {
      * registration that had to look a module up there failed and was swallowed.</p>
      */
     List<LoadedModule> getModules();
-
-    /** Where this process should look for a module's XSharedPreferences files. */
-    String getPrefsPath(String packageName);
 
     /**
      * The manager APK, opened read-only once its signature has been verified against the one this

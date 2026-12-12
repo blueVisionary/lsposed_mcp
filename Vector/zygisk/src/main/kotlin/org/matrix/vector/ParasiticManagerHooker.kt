@@ -13,10 +13,10 @@ import android.util.AndroidRuntimeException
 import android.util.ArrayMap
 import android.webkit.WebViewDelegate
 import android.webkit.WebViewFactory
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XC_MethodReplacement
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import org.matrix.vector.impl.hooks.VectorBridge
+import org.matrix.vector.impl.hooks.VectorMethodHook
+import org.matrix.vector.impl.hooks.VectorMethodReplacement
+import org.matrix.vector.impl.utils.VectorHelpers
 import hidden.HiddenApiBridge
 import java.io.File
 import java.io.FileInputStream
@@ -134,12 +134,12 @@ object ParasiticManagerHooker {
     private fun sendBinderToManager(classLoader: ClassLoader, binder: IBinder) {
         runCatching {
                 val clazz =
-                    XposedHelpers.findClass(
+                    VectorHelpers.findClass(
                         BuildConfig.ManagerPackageName + ".Constants",
                         classLoader,
                     )
                 val ok =
-                    XposedHelpers.callStaticMethod(
+                    VectorHelpers.callStaticMethod(
                         clazz,
                         "setBinder",
                         arrayOf(IBinder::class.java),
@@ -167,7 +167,7 @@ object ParasiticManagerHooker {
         runCatching {
                 val at = ActivityThread.currentActivityThread()
                 for (field in arrayOf("mPackages", "mResourcePackages")) {
-                    val cache = XposedHelpers.getObjectField(at, field) as? ArrayMap<*, *>
+                    val cache = VectorHelpers.getObjectField(at, field) as? ArrayMap<*, *>
                     if (cache == null) {
                         Utils.logW("ActivityThread#$field is not an ArrayMap, not evicting")
                     } else if (cache.remove(packageName) != null) {
@@ -180,31 +180,31 @@ object ParasiticManagerHooker {
 
     private fun hookForManager(managerService: IManagerService) {
         // Hook 1: Swap ApplicationInfo during host binding
-        XposedHelpers.findAndHookMethod(
+        VectorHelpers.findAndHookMethod(
             ActivityThread::class.java,
             "handleBindApplication",
             "android.app.ActivityThread\$AppBindData",
-            object : XC_MethodHook() {
+            object : VectorMethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam<*>) {
                     logD("ActivityThread#handleBindApplication() starts")
                     val bindData = param.args[0]
                     val hostAppInfo =
-                        XposedHelpers.getObjectField(bindData, "appInfo") as ApplicationInfo
+                        VectorHelpers.getObjectField(bindData, "appInfo") as ApplicationInfo
                     val parasiticInfo = getManagerPkgInfo(hostAppInfo)?.applicationInfo ?: return
                     evictCachedLoadedApk(hostAppInfo.packageName)
-                    XposedHelpers.setObjectField(bindData, "appInfo", parasiticInfo)
+                    VectorHelpers.setObjectField(bindData, "appInfo", parasiticInfo)
                 }
             },
         )
 
         // Hook 2: Inject APK path into the ClassLoader
-        var classLoaderUnhook: XC_MethodHook.Unhook? = null
+        var classLoaderUnhook: VectorMethodHook.Unhook? = null
         val classLoaderHook =
-            object : XC_MethodHook() {
+            object : VectorMethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam<*>) {
                     val pkgInfo = getManagerPkgInfo(null) ?: return
                     val mAppInfo =
-                        XposedHelpers.getObjectField(param.thisObject, "mApplicationInfo")
+                        VectorHelpers.getObjectField(param.thisObject, "mApplicationInfo")
 
                     val managerAppInfo = pkgInfo.applicationInfo!!
 
@@ -213,12 +213,12 @@ object ParasiticManagerHooker {
                         val pathClassLoader = param.result as ClassLoader
 
                         logD("Injecting DEX into LoadedApk ClassLoader: $pathClassLoader")
-                        val pathList = XposedHelpers.getObjectField(pathClassLoader, "pathList")
-                        val dexPaths = XposedHelpers.callMethod(pathList, "getDexPaths") as List<*>
+                        val pathList = VectorHelpers.getObjectField(pathClassLoader, "pathList")
+                        val dexPaths = VectorHelpers.callMethod(pathList, "getDexPaths") as List<*>
 
                         if (!dexPaths.contains(dexPath)) {
                             Utils.logW("Manager APK not found in ClassLoader, adding manually...")
-                            XposedHelpers.callMethod(pathClassLoader, "addDexPath", dexPath)
+                            VectorHelpers.callMethod(pathClassLoader, "addDexPath", dexPath)
                         }
                         sendBinderToManager(pathClassLoader, managerService.asBinder())
                         classLoaderUnhook!!.unhook() // Only need to inject once
@@ -226,7 +226,7 @@ object ParasiticManagerHooker {
                 }
             }
         classLoaderUnhook =
-            XposedHelpers.findAndHookMethod(
+            VectorHelpers.findAndHookMethod(
                 LoadedApk::class.java,
                 "getClassLoader",
                 classLoaderHook,
@@ -234,12 +234,12 @@ object ParasiticManagerHooker {
 
         // Hook 3: Activity Lifecycle & Intent Redirection
         val activityClientRecordClass =
-            XposedHelpers.findClass(
+            VectorHelpers.findClass(
                 "android.app.ActivityThread\$ActivityClientRecord",
                 ActivityThread::class.java.classLoader,
             )
         val activityHooker =
-            object : XC_MethodHook() {
+            object : VectorMethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam<*>) {
                     param.args.forEachIndexed { i, arg ->
                         if (arg is ActivityInfo) {
@@ -289,30 +289,30 @@ object ParasiticManagerHooker {
                     param.args.filterIsInstance<ActivityInfo>().forEach { aInfo ->
                         logD("Restoring state for Activity: ${aInfo.name}")
                         states[aInfo.name]?.let {
-                            XposedHelpers.setObjectField(param.thisObject, "state", it)
+                            VectorHelpers.setObjectField(param.thisObject, "state", it)
                         }
                         persistentStates[aInfo.name]?.let {
-                            XposedHelpers.setObjectField(param.thisObject, "persistentState", it)
+                            VectorHelpers.setObjectField(param.thisObject, "persistentState", it)
                         }
                     }
                 }
             }
 
-        XposedBridge.hookAllConstructors(activityClientRecordClass, activityHooker)
+        VectorBridge.hookAllConstructors(activityClientRecordClass, activityHooker)
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) {
             val appThreadClass =
-                XposedHelpers.findClass(
+                VectorHelpers.findClass(
                     "android.app.ActivityThread\$ApplicationThread",
                     ActivityThread::class.java.classLoader,
                 )
-            XposedBridge.hookAllMethods(appThreadClass, "scheduleLaunchActivity", activityHooker)
+            VectorBridge.hookAllMethods(appThreadClass, "scheduleLaunchActivity", activityHooker)
         }
 
         // Hook 4: Ignore Receivers (Manager doesn't need to handle host receivers)
-        XposedBridge.hookAllMethods(
+        VectorBridge.hookAllMethods(
             ActivityThread::class.java,
             "handleReceiver",
-            object : XC_MethodReplacement() {
+            object : VectorMethodReplacement() {
                 override fun replaceHookedMethod(param: MethodHookParam<*>): Any? {
                     param.args.filterIsInstance<BroadcastReceiver.PendingResult>().forEach {
                         it.finish()
@@ -323,10 +323,10 @@ object ParasiticManagerHooker {
         )
 
         // Hook 5: Provider Context Spoofing
-        XposedBridge.hookAllMethods(
+        VectorBridge.hookAllMethods(
             ActivityThread::class.java,
             "installProvider",
-            object : XC_MethodHook() {
+            object : VectorMethodHook() {
                 private var originalContext: Context? = null
 
                 override fun beforeHookedMethod(param: MethodHookParam<*>) {
@@ -357,16 +357,16 @@ object ParasiticManagerHooker {
                             val originalPkgInfo =
                                 ActivityThread.currentActivityThread()
                                     .getPackageInfoNoCheck(info.applicationInfo, compatibilityInfo)
-                            XposedHelpers.setObjectField(
+                            VectorHelpers.setObjectField(
                                 originalPkgInfo,
                                 "mPackageName",
                                 managerPackage,
                             )
 
                             val contextImplClass =
-                                XposedHelpers.findClass("android.app.ContextImpl", null)
+                                VectorHelpers.findClass("android.app.ContextImpl", null)
                             originalContext =
-                                XposedHelpers.callStaticMethod(
+                                VectorHelpers.callStaticMethod(
                                     contextImplClass,
                                     "createAppContext",
                                     ActivityThread.currentActivityThread(),
@@ -381,20 +381,20 @@ object ParasiticManagerHooker {
         )
 
         // Hook 6: WebView initialization within Parasitic process
-        XposedHelpers.findAndHookMethod(
+        VectorHelpers.findAndHookMethod(
             WebViewFactory::class.java,
             "getProvider",
-            object : XC_MethodReplacement() {
+            object : VectorMethodReplacement() {
                 override fun replaceHookedMethod(param: MethodHookParam<*>): Any? {
                     val existing =
-                        XposedHelpers.getStaticObjectField(
+                        VectorHelpers.getStaticObjectField(
                             WebViewFactory::class.java,
                             "sProviderInstance",
                         )
                     if (existing != null) return existing
 
                     val providerClass =
-                        XposedHelpers.callStaticMethod(
+                        VectorHelpers.callStaticMethod(
                             WebViewFactory::class.java,
                             "getProviderClass",
                         ) as Class<*>
@@ -409,7 +409,7 @@ object ParasiticManagerHooker {
                                 isAccessible = true
                             }
                         val instance = staticFactory.invoke(null, delegateCtor.newInstance())
-                        XposedHelpers.setStaticObjectField(
+                        VectorHelpers.setStaticObjectField(
                             WebViewFactory::class.java,
                             "sProviderInstance",
                             instance,
@@ -426,13 +426,13 @@ object ParasiticManagerHooker {
 
         // Hook 7: State Capture on Stop
         val stateCaptureHooker =
-            object : XC_MethodHook() {
+            object : VectorMethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam<*>) {
                     runCatching {
                             var record = param.args[0]
                             if (record is IBinder) {
                                 val activities =
-                                    XposedHelpers.getObjectField(param.thisObject, "mActivities")
+                                    VectorHelpers.getObjectField(param.thisObject, "mActivities")
                                         as ArrayMap<*, *>
                                 record = activities[record] ?: return
                             }
@@ -441,14 +441,14 @@ object ParasiticManagerHooker {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
                                     "callActivityOnSaveInstanceState"
                                 else "callCallActivityOnSaveInstanceState"
-                            XposedHelpers.callMethod(param.thisObject, saveMethod, record)
+                            VectorHelpers.callMethod(param.thisObject, saveMethod, record)
 
-                            val state = XposedHelpers.getObjectField(record, "state") as? Bundle
+                            val state = VectorHelpers.getObjectField(record, "state") as? Bundle
                             val pState =
-                                XposedHelpers.getObjectField(record, "persistentState")
+                                VectorHelpers.getObjectField(record, "persistentState")
                                     as? PersistableBundle
                             val aInfo =
-                                XposedHelpers.getObjectField(record, "activityInfo") as ActivityInfo
+                                VectorHelpers.getObjectField(record, "activityInfo") as ActivityInfo
 
                             state?.let { states[aInfo.name] = it }
                             pState?.let { persistentStates[aInfo.name] = it }
@@ -457,13 +457,13 @@ object ParasiticManagerHooker {
                         .onFailure { logE("Failed to save activity state", it) }
                 }
             }
-        XposedBridge.hookAllMethods(
+        VectorBridge.hookAllMethods(
             ActivityThread::class.java,
             "performStopActivityInner",
             stateCaptureHooker,
         )
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) {
-            XposedHelpers.findAndHookMethod(
+            VectorHelpers.findAndHookMethod(
                 ActivityThread::class.java,
                 "performDestroyActivity",
                 IBinder::class.java,
@@ -489,13 +489,13 @@ object ParasiticManagerHooker {
                     managerFd = pfd.detachFd()
                     hookForManager(managerService)
                 } else {
-                    XposedHelpers.findAndHookMethod(
+                    VectorHelpers.findAndHookMethod(
                         LoadedApk::class.java,
                         "getClassLoader",
-                        object : XC_MethodHook() {
+                        object : VectorMethodHook() {
                             override fun afterHookedMethod(param: MethodHookParam<*>) {
                                 val mAppInfo =
-                                    XposedHelpers.getObjectField(
+                                    VectorHelpers.getObjectField(
                                         param.thisObject,
                                         "mApplicationInfo",
                                     ) as ApplicationInfo

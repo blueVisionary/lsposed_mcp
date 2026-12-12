@@ -275,7 +275,7 @@ private fun EntryRow(
             // count on it has to be right whether or not anyone ever taps.
             //
             // The message is offered to the parser because it is often the trace's first line.
-            // `XposedBridge.log(Throwable)` writes the whole trace as one message, so the header —
+            // `Vector throwable logging` writes the whole trace as one message, so the header —
             // `java.lang.ClassNotFoundException: Didn't find class …` — is the entry's own text and
             // only the frames are continuations. Passing the frames alone left the trace headless
             // and the reader without the one line naming what was thrown. It is offered rather
@@ -482,7 +482,7 @@ fun levelColor(level: LogLevel): Color =
 /**
  * The throwable type an entry's message names, or null if it does not name one.
  *
- * `XposedBridge.log(Throwable)` writes a whole trace as one message, so the header is the entry's
+ * `Vector throwable logging` writes a whole trace as one message, so the header is the entry's
  * own line and only the frames arrive as continuations. This recovers the type from it so the trace
  * below can be headed by the thing that was thrown. A `Caused by:` line is refused: it is never the
  * first line of a trace, so a message shaped like one is not the header this is looking for.

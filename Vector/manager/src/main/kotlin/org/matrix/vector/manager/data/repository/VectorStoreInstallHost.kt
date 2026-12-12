@@ -34,9 +34,6 @@ class VectorStoreInstallHost(private val packageName: String) : StoreInstallHost
     private val _installedScope = MutableStateFlow<List<String>>(emptyList())
     override val installedScope: StateFlow<List<String>> = _installedScope.asStateFlow()
 
-    private val _installedIsLegacy = MutableStateFlow(false)
-    override val installedIsLegacy: StateFlow<Boolean> = _installedIsLegacy.asStateFlow()
-
     init {
         refreshScope()
     }
@@ -55,7 +52,6 @@ class VectorStoreInstallHost(private val packageName: String) : StoreInstallHost
                         info.lastUpdateTime,
                     )
                 _installedScope.value = manifest.scope
-                _installedIsLegacy.value = manifest.isLegacy
             }
         }
     }

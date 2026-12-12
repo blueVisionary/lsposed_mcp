@@ -401,7 +401,7 @@ class ModulesViewModel(
      */
     private fun loadFacts(tabs: List<UserModulesState>) {
         viewModelScope.launch(Dispatchers.IO) {
-            val api = daemonClient.getLibxposedApiVersion().getOrDefault(0)
+            val api = daemonClient.getModuleApiVersion().getOrDefault(0)
             // One call for the whole list, package to reason. Absence is the answer for every
             // other module — it loaded, or it is switched off and there was nothing to load — so
             // nothing here invents a reason for a row the daemon did not name. On a daemon that
@@ -523,7 +523,6 @@ class ModulesViewModel(
                     description = manifest.description,
                     minVersion = manifest.minApiVersion,
                     targetVersion = manifest.targetApiVersion,
-                    isLegacy = manifest.isLegacy,
                     declaresApiVersion = manifest.declaresApiVersion,
                     lastUpdateTime = pkg.lastUpdateTime,
                     isEnabled = false, // merged in from the repository above

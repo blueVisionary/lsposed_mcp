@@ -142,7 +142,7 @@ class AppRepository(
     }
 
     /**
-     * Which installed packages are themselves Xposed modules.
+     * Which installed packages are themselves modern modules.
      *
      * Answering this means putting every installed package through module detection, which opens
      * the APK of any it has not seen before, so it is computed once per process and held until the

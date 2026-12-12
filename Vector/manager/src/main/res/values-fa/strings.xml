@@ -28,7 +28,6 @@
     <string name="issue_dex2oat_summary">برخی ویژگی‌های سامانه حذف یا تغییر کرده‌اند. ممکن است پس از به‌روزرسانی یک برنامه، ماژول‌ها دیگر اثر نکنند.</string>
 
     <string name="system_status">وضعیت سامانه</string>
-    <string name="info_api_version">واسط Xposed</string>
     <string name="info_framework_version">چارچوب</string>
     <string name="info_manager_package">بستهٔ مدیر</string>
     <string name="info_dex2oat">پوشش dex2oat</string>
@@ -118,7 +117,6 @@
     <string name="modules_filter_active">فعال</string>
     <string name="modules_filter_inactive">غیرفعال</string>
     <string name="modules_incompatible">به libxposed API %1$d نیاز دارد که این چارچوب ارائه نمی‌کند.</string>
-    <string name="modules_incompatible_legacy">به واسط Xposed %1$d نیاز دارد که این چارچوب فراهم نمی‌کند.</string>
     <string name="modules_api_behind">برای libxposed API %1$d ساخته شده است. API %2$d رابط را تغییر داد، پس ممکن است این ماژول کامل کار نکند.</string>
     <string name="modules_no_daemon">‏Vector در حال اجرا نیست، پس فهرست ماژول‌ها در دسترس نیست. برای دیدن علت، وضعیت سامانه را از خانه باز کنید.</string>
 
@@ -203,7 +201,6 @@
     <string name="modules_scope_framework">به چارچوب سامانه قلاب می‌زند</string>
     <string name="scope_origin_locked">ثابت‌شده از سوی ماژول</string>
     <string name="scope_origin_chosen">گزینش شما</string>
-    <string name="scope_origin_derived">همیشه در دامنه</string>
     <string name="modules_selection_clear">برداشتن گزینش</string>
     <plurals name="modules_selected">
         <item quantity="one">%1$d گزیده</item>
@@ -281,7 +278,6 @@
     <string name="update_failed_download">به‌روزرسانی بارگیری نشد.</string>
     <string name="update_failed_exit">نصب‌کننده شکست خورد (کد %1$d).</string>
     <string name="scope_framework_shared">یک فرایند که همهٔ کاربران در آن شریک‌اند، پس این کل دستگاه را تحت تأثیر می‌گذارد</string>
-    <string name="scope_self_hook">این ماژول در برنامهٔ خودش بارگذاری می‌شود و به همین شکل فعال‌بودنش را گزارش می‌کند</string>
     <string name="update_no_output">نصب‌کننده چیزی چاپ نکرد.</string>
     <string name="update_versions">همهٔ نسخه‌ها</string>
     <string name="update_installed">نصب‌شده</string>

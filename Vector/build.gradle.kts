@@ -352,10 +352,7 @@ subprojects {
     //
     // `:external:apache` and `:external:axml` compile vendored upstream sources (commons-lang and
     // ManifestEditor); `:services:*` compile the libxposed submodule and the AIDL stubs AGP
-    // generates, neither of which we write. `:legacy` is the de.robv API surface itself: XResources
-    // exists precisely to override `getColor`, `getDrawable` and the rest of the deprecated
-    // Resources methods, so every one of those overrides is deliberate and none can be dropped
-    // while the legacy API is supported.
+    // generates, neither of which we write.
     //
     // `-nowarn` alone is not enough. The "Note: Some input files use or override a deprecated API"
     // line is a *mandatory* warning summary, emitted precisely because the lint is off, and only
@@ -364,7 +361,6 @@ subprojects {
         setOf(
             ":external:apache",
             ":external:axml",
-            ":legacy",
             ":services:daemon-service",
             ":services:manager-service",
         )

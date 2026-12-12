@@ -229,7 +229,7 @@ LocalizedOverlay {
         }
 
         // A module is not an app you "open" — most have nothing to look at. What it may have is a
-        // companion: the screen its author wrote to configure it, which is what the Xposed settings
+        // companion: the screen its author wrote to configure it, which is what the module settings
         // category marks. Naming it that way is the difference between a control that looks
         // pointless and one that says what it is for.
         if (!isSystemFramework && openable == true)

@@ -13,6 +13,7 @@ import io.github.libxposed.service.IXposedService
 import java.io.File
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import org.matrix.vector.ipc.HotReloadOutcome
 import org.matrix.vector.ipc.LoadedModule
@@ -47,6 +48,29 @@ object VectorModuleManager {
     }
 
     private val generations = ConcurrentHashMap<String, Generation>()
+    private val modulesLoaded = AtomicBoolean(false)
+
+    @Volatile private var isSystemServer = false
+
+    fun init(isSystemServer: Boolean) {
+        this.isSystemServer = isSystemServer
+    }
+
+    fun loadModules(activityThread: Any) {
+        if (!modulesLoaded.compareAndSet(false, true)) return
+        val packages =
+            runCatching {
+                    val field = activityThread.javaClass.getDeclaredField("mPackages")
+                    field.isAccessible = true
+                    field.get(activityThread) as? MutableMap<*, *>
+                }
+                .getOrNull()
+        VectorServiceClient.modules.forEach { module ->
+            if (loadModule(module, isSystemServer, VectorServiceClient.processName)) {
+                packages?.remove(module.packageName)
+            }
+        }
+    }
 
     // Reloads are serialized per module within this process; the daemon serializes per target.
     private val reloadLocks = ConcurrentHashMap<String, ReentrantLock>()
@@ -149,7 +173,7 @@ object VectorModuleManager {
             // Register any native JNI entrypoints declared by the module. This has to happen before
             // the entry classes run: a module is free to load its libraries from its constructor or
             // from onModuleLoaded, and an entrypoint recorded afterwards is one the dlopen hook has
-            // already missed. The legacy loader has always done it in this order.
+            // already missed.
             module.code.moduleLibraryNames.forEach { libraryName ->
                 NativeAPI.recordNativeEntrypoint(libraryName)
             }

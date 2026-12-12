@@ -28,7 +28,6 @@
     <string name="issue_dex2oat_summary">일부 시스템 속성이 제거되거나 변경되었습니다. 앱이 업데이트된 뒤 모듈이 적용되지 않을 수 있습니다.</string>
 
     <string name="system_status">시스템 상태</string>
-    <string name="info_api_version">Xposed API</string>
     <string name="info_framework_version">프레임워크</string>
     <string name="info_manager_package">관리자 패키지</string>
     <string name="info_dex2oat">dex2oat 래퍼</string>
@@ -113,7 +112,6 @@
     <string name="modules_filter_active">활성</string>
     <string name="modules_filter_inactive">비활성</string>
     <string name="modules_incompatible">libxposed API %1$d이(가) 필요하지만 이 프레임워크는 제공하지 않습니다.</string>
-    <string name="modules_incompatible_legacy">Xposed API %1$d이(가) 필요하지만 이 프레임워크는 제공하지 않습니다.</string>
     <string name="modules_api_behind">libxposed API %1$d용으로 빌드되었습니다. API %2$d에서 인터페이스가 바뀌어 이 모듈이 완전히 작동하지 않을 수 있습니다.</string>
     <string name="modules_no_daemon">Vector가 실행 중이 아니라 모듈 목록을 가져올 수 없습니다. 이유는 홈의 시스템 상태에서 확인하세요.</string>
 
@@ -197,7 +195,6 @@
     <string name="modules_scope_framework">시스템 프레임워크를 후킹함</string>
     <string name="scope_origin_locked">모듈이 고정함</string>
     <string name="scope_origin_chosen">직접 선택함</string>
-    <string name="scope_origin_derived">항상 적용 범위에 포함</string>
     <string name="modules_selection_clear">선택 해제</string>
     <plurals name="modules_selected">
         <item quantity="other">%1$d개 선택됨</item>
@@ -271,7 +268,6 @@
     <string name="update_failed_download">업데이트를 내려받지 못했습니다.</string>
     <string name="update_failed_exit">설치 프로그램이 실패했습니다(종료 코드 %1$d).</string>
     <string name="scope_framework_shared">모든 사용자가 함께 쓰는 하나의 프로세스라, 기기 전체에 영향을 줍니다</string>
-    <string name="scope_self_hook">이 모듈은 자기 앱에 로드되며, 그렇게 해서 활성 상태임을 알립니다</string>
     <string name="update_no_output">설치 프로그램이 아무것도 출력하지 않았습니다.</string>
     <string name="update_versions">모든 버전</string>
     <string name="update_installed">설치됨</string>

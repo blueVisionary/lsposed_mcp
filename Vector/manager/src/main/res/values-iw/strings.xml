@@ -32,7 +32,6 @@
     <string name="issue_dex2oat_summary">חלק ממאפייני המערכת הוסרו או שונו. ייתכן שמודולים יפסיקו לפעול אחרי עדכון של אפליקציה.</string>
 
     <string name="system_status">מצב המערכת</string>
-    <string name="info_api_version">ממשק Xposed</string>
     <string name="info_framework_version">מסגרת</string>
     <string name="info_manager_package">חבילת המנהל</string>
     <string name="info_dex2oat">עוטף dex2oat</string>
@@ -132,7 +131,6 @@
     <string name="modules_filter_active">פעילים</string>
     <string name="modules_filter_inactive">לא פעילים</string>
     <string name="modules_incompatible">דורש libxposed API %1$d, שהמסגרת הזו לא מספקת.</string>
-    <string name="modules_incompatible_legacy">דורש ממשק Xposed %1$d, שהמסגרת הזאת לא מספקת.</string>
     <string name="modules_api_behind">נבנה עבור libxposed API %1$d. גרסה %2$d שינתה את הממשק, ולכן ייתכן שהמודול לא יעבוד במלואו.</string>
     <string name="modules_no_daemon">‏Vector לא פועל, ולכן רשימת המודולים לא זמינה. פתחו את מצב המערכת מהבית כדי לראות למה.</string>
 
@@ -219,7 +217,6 @@
     <string name="modules_scope_framework">מתחבר למסגרת המערכת</string>
     <string name="scope_origin_locked">נקבע על ידי המודול</string>
     <string name="scope_origin_chosen">הבחירה שלכם</string>
-    <string name="scope_origin_derived">תמיד בתחום</string>
     <string name="modules_selection_clear">ניקוי הבחירה</string>
     <plurals name="modules_selected">
         <item quantity="one">נבחר אחד</item>
@@ -305,7 +302,6 @@
     <string name="update_failed_download">לא ניתן היה להוריד את העדכון.</string>
     <string name="update_failed_exit">תוכנית ההתקנה נכשלה (קוד %1$d).</string>
     <string name="scope_framework_shared">תהליך אחד שכל המשתמשים חולקים, ולכן זה משפיע על כל המכשיר</string>
-    <string name="scope_self_hook">המודול הזה נטען לתוך האפליקציה של עצמו, וכך הוא מדווח שהוא פעיל</string>
     <string name="update_no_output">תוכנית ההתקנה לא הדפיסה דבר.</string>
     <string name="update_versions">כל הגרסאות</string>
     <string name="update_installed">מותקנת</string>

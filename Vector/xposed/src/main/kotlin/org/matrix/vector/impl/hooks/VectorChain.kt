@@ -64,7 +64,7 @@ class VectorChain(
     private fun internalProceed(thisObject: Any?, currentArgs: Array<Any?>): Any? {
         proceedCalled = true
 
-        // Reached the end of the modern hooks; trigger the original executable (and legacy hooks)
+        // Reached the end of the interceptor chain; invoke the original executable.
         if (hookIndex >= hooks.size) {
             return executeDownstream { terminal(thisObject, currentArgs) }
         }

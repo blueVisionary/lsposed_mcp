@@ -35,7 +35,7 @@ data class DemoScenario(
      * Lowering it is how a module becomes incompatible without fabricating a module: the real ones
      * on the device declare a real minimum, and the framework simply stops meeting it.
      */
-    val libxposedApiVersion: Int = -1,
+    val moduleApiVersion: Int = -1,
     val frameworkVersionCode: Long = -1,
     val rootImplementation: Int = IManagerService.ROOT_MAGISK,
     val install: InstallScript = InstallScript.SUCCEEDS,
@@ -148,7 +148,7 @@ val DEMO_SCENARIOS: List<DemoScenario> =
             id = "api-too-old",
             title = "Framework below what modules need",
             summary = "API 82. Installed modules that need more become incompatible.",
-            libxposedApiVersion = 82,
+            moduleApiVersion = 82,
         ),
         DemoScenario(
             id = "root-none",

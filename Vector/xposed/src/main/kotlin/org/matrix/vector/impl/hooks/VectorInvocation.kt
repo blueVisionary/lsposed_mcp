@@ -313,25 +313,7 @@ object VectorInvocation {
         return "${executable.declaringClass.typeName}.$name"
     }
 
-    /**
-     * The whole of the legacy bridge's invocation. `XposedBridge.invokeOriginalMethod` is
-     * documented as Method#invoke without the access check and is handed an Executable of either
-     * kind, so it needs what an invoker needs; it holds no invoker, so nothing here is cached.
-     *
-     * A constructor is dispatched non-virtually because it is a direct method either way. A method
-     * asks for a virtual dispatch, and gets one while it carries no hook; once it does, it is
-     * reached through lsplant's backup, which is private and so dispatched directly, and an
-     * overriding receiver reaches this executable's body rather than its override. The modern
-     * invoker resolves the override for itself rather than rely on the dispatch - see
-     * [VectorMethodInvoker.invokeWith] - and this bridge deliberately does not: `invokeOriginalMethod`
-     * is what a legacy hooker calls to run the method it hooked, so the executable it named is the
-     * one it means, and resolving an override here would send a hooker's own super call back into
-     * its hook.
-     *
-     * IllegalAccessException is not among the outcomes: neither branch of the dispatch runs an
-     * access check, which is the whole point of the legacy bridge's "access permissions are not
-     * checked".
-     */
+    /** Invokes an executable directly, without an invoker's cached resolution or access checks. */
     @JvmStatic
     @Throws(IllegalArgumentException::class, InvocationTargetException::class)
     fun invokeOriginal(executable: Executable, thisObject: Any?, args: Array<Any?>): Any? {

@@ -135,7 +135,7 @@ interface IManagerService {
      * libxposed and the three above say framework. The contrast is the point: a reader who sees the
      * word once in the identity block knows which of the four is not about this build.</p>
      */
-    int getLibxposedApiVersion();
+    int getModuleApiVersion();
 
     // ---- whether the framework is actually working ----------------------------------------------
 
@@ -279,11 +279,7 @@ interface IManagerService {
      * empty are different answers and a caller must keep them apart - treating a refusal as no rows
      * turns an unreadable scope into an erased one on the next write.</p>
      *
-     * <p>What comes back is the configuration, not what the framework will actually inject. A
-     * legacy module is additionally put into its own scope at cache-rebuild time - it reports
-     * itself active by hooking a method in its own app, so it has to be there - and that row is
-     * derived rather than stored, so it is not here and must not be written back as though it were.
-     * {@link #getIncludeNewApps} is the opposite case and needs no allowance: it widens a scope by
+     * <p>What comes back is the stored scope configuration. {@link #getIncludeNewApps} widens a scope by
      * writing ordinary rows through {@link #setModuleScope}, so they are here, and switching it off
      * does not take them away again.</p>
      */

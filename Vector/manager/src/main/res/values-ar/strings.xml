@@ -28,7 +28,6 @@
     <string name="issue_dex2oat_summary">حُذفت بعض خصائص النظام أو غُيّرت. قد تتوقف الوحدات عن العمل بعد تحديث أي تطبيق.</string>
 
     <string name="system_status">حالة النظام</string>
-    <string name="info_api_version">واجهة Xposed</string>
     <string name="info_framework_version">الإطار</string>
     <string name="info_manager_package">حزمة المدير</string>
     <string name="info_dex2oat">غلاف dex2oat</string>
@@ -138,7 +137,6 @@
     <string name="modules_filter_active">نشطة</string>
     <string name="modules_filter_inactive">غير نشطة</string>
     <string name="modules_incompatible">يحتاج إلى libxposed API %1$d، وهو غير متوفّر في هذا الإطار.</string>
-    <string name="modules_incompatible_legacy">تحتاج واجهة Xposed %1$d، وهذا الإطار لا يوفّرها.</string>
     <string name="modules_api_behind">بُني على libxposed API %1$d. غيّر الإصدار %2$d الواجهة، لذا قد لا تعمل هذه الوحدة بالكامل.</string>
     <string name="modules_no_daemon">‏Vector لا يعمل، لذا قائمة الوحدات غير متاحة. افتح حالة النظام من الرئيسية لمعرفة السبب.</string>
 
@@ -227,7 +225,6 @@
     <string name="modules_scope_framework">يربط إطار النظام</string>
     <string name="scope_origin_locked">ثابت من الوحدة</string>
     <string name="scope_origin_chosen">اختيارك</string>
-    <string name="scope_origin_derived">دائمًا في النطاق</string>
     <string name="modules_selection_clear">إلغاء التحديد</string>
     <plurals name="modules_selected">
         <item quantity="zero">لم يُحدَّد شيء</item>
@@ -321,7 +318,6 @@
     <string name="update_failed_download">تعذّر تنزيل التحديث.</string>
     <string name="update_failed_exit">أخفق برنامج التثبيت (رمز الخروج %1$d).</string>
     <string name="scope_framework_shared">عملية واحدة يتشاركها جميع المستخدمين، لذا يؤثر هذا في الجهاز كله</string>
-    <string name="scope_self_hook">تُحمَّل هذه الوحدة داخل تطبيقها الخاص، وبهذا تُبلغ أنها فعّالة</string>
     <string name="update_no_output">لم يُخرج برنامج التثبيت أي شيء.</string>
     <string name="update_versions">كل الإصدارات</string>
     <string name="update_installed">المثبَّت</string>

@@ -277,16 +277,9 @@ object FrameworkService : IFrameworkService.Stub() {
   }
 
   override fun getModules() =
-      getAllModules().filter { !it.code.legacy }.also { recordHotReloadTargets(ensureRegistered(), it) }
-
-  override fun getLegacyModules() = getAllModules().filter { it.code.legacy }
+      getAllModules().also { recordHotReloadTargets(ensureRegistered(), it) }
 
   override fun isLogMuted(): Boolean = !ManagerService.isVerboseLogEnabled()
-
-  override fun getPrefsPath(packageName: String): String {
-    val info = ensureRegistered()
-    return ConfigCache.getPrefsPath(packageName, info.key.uid)
-  }
 
   override fun openManagerApk(): ParcelFileDescriptor? {
     ensureRegistered()

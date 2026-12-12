@@ -28,7 +28,6 @@
     <string name="issue_dex2oat_summary">Деякі системні властивості вилучено або змінено. Після оновлення застосунку модулі можуть перестати діяти.</string>
 
     <string name="system_status">Стан системи</string>
-    <string name="info_api_version">API Xposed</string>
     <string name="info_framework_version">Фреймворк</string>
     <string name="info_manager_package">Пакет менеджера</string>
     <string name="info_dex2oat">Обгортка dex2oat</string>
@@ -128,7 +127,6 @@
     <string name="modules_filter_active">Активні</string>
     <string name="modules_filter_inactive">Неактивні</string>
     <string name="modules_incompatible">Потрібен libxposed API %1$d, якого цей фреймворк не надає.</string>
-    <string name="modules_incompatible_legacy">Потрібен Xposed API %1$d, якого цей фреймворк не надає.</string>
     <string name="modules_api_behind">Зібрано під libxposed API %1$d. В API %2$d інтерфейс змінився, тож модуль може працювати не повністю.</string>
     <string name="modules_no_daemon">Vector не працює, тож перелік модулів недоступний. Відкрийте стан системи з головної, щоб побачити причину.</string>
 
@@ -215,7 +213,6 @@
     <string name="modules_scope_framework">Перехоплює системний фреймворк</string>
     <string name="scope_origin_locked">Задано модулем</string>
     <string name="scope_origin_chosen">Ваш вибір</string>
-    <string name="scope_origin_derived">Завжди в області дії</string>
     <string name="modules_selection_clear">Зняти вибір</string>
     <plurals name="modules_selected">
         <item quantity="one">Вибрано %1$d</item>
@@ -301,7 +298,6 @@
     <string name="update_failed_download">Не вдалося завантажити оновлення.</string>
     <string name="update_failed_exit">Встановлювач завершився помилкою (код %1$d).</string>
     <string name="scope_framework_shared">Один процес, спільний для всіх користувачів, тож це стосується всього пристрою</string>
-    <string name="scope_self_hook">Цей модуль завантажується у власний застосунок — так він і повідомляє, що активний</string>
     <string name="update_no_output">Встановлювач нічого не вивів.</string>
     <string name="update_versions">Усі версії</string>
     <string name="update_installed">Встановлена</string>

@@ -282,10 +282,7 @@ object VectorService : IVectorDaemon.Stub() {
               ?.getPackageInfoCompat(it, MATCH_ALL_FLAGS or PackageManager.GET_META_DATA, 0)
               ?.applicationInfo
         }
-    var isXposedModule =
-        appInfo != null &&
-            (appInfo.metaData?.containsKey("xposedminversion") == true ||
-                ConfigCache.getModuleApkPath(appInfo) != null)
+    var isModule = appInfo != null && ConfigCache.getModuleApkPath(appInfo) != null
 
     when (action) {
       Intent.ACTION_PACKAGE_FULLY_REMOVED -> {
@@ -305,13 +302,13 @@ object VectorService : IVectorDaemon.Stub() {
           // Asked of every package that goes for good, not only of modules, and deliberately so:
           // `moduleName` here is whatever the broadcast named, and once a package is fully removed
           // its metadata is gone, so this branch cannot tell a module from anything else —
-          // `isXposedModule` is decided below, and only for one that was still in our database. A
+          // `isModule` is decided below, and only for one that was still in our database. A
           // package that was never blocked costs the one read of the "lspd" config row that
           // [unblockScopeRequests] starts with, and nothing else.
           if (isRemovedForAllUsers) unblockScopeRequests(moduleName)
           if (isRemovedForAllUsers && ModuleDatabase.removeModule(moduleName)) {
-            // If it was in our DB and we successfully removed it, we treat it as an Xposed module.
-            isXposedModule = true
+            // If it was in our DB and we successfully removed it, we treat it as an modern module.
+            isModule = true
           } else if (ModuleDatabase.isEnabledScopeTarget(moduleName)) {
             // A target's scope rows outlive it deliberately — they are what puts the module back
             // when the app returns — but the entry the cache derived from them must not, and this
@@ -327,9 +324,9 @@ object VectorService : IVectorDaemon.Stub() {
       }
       Intent.ACTION_PACKAGE_ADDED,
       Intent.ACTION_PACKAGE_CHANGED -> {
-        if (isXposedModule && moduleName != null && appInfo != null) {
-          // Update the database with the new APK path if it's an Xposed module
-          isXposedModule =
+        if (isModule && moduleName != null && appInfo != null) {
+          // Update the database with the new APK path if it's an modern module
+          isModule =
               ModuleDatabase.updateModuleApkPath(
                   moduleName, ConfigCache.getModuleApkPath(appInfo), false)
         } else {
@@ -347,7 +344,7 @@ object VectorService : IVectorDaemon.Stub() {
           // something unrelated rebuilt the cache — any scope edit, or the next boot.
           //
           // The uid test is kept behind it for the rows no scope table holds: a module in its own
-          // scope, and the self-scope a legacy module gets derived rather than stored.
+          // scope.
           if ((moduleName != null && ModuleDatabase.isEnabledScopeTarget(moduleName)) ||
               ConfigCache.state.scopes.keys.any { it.uid == uid }) {
             ConfigCache.requestCacheUpdate()
@@ -357,8 +354,8 @@ object VectorService : IVectorDaemon.Stub() {
               !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false) &&
               moduleName != null) {
 
-            ModuleDatabase.modulesIncludingNewApps().forEach { xposedModule ->
-              val scopeList = ModuleDatabase.getModuleScope(xposedModule) ?: mutableListOf()
+            ModuleDatabase.modulesIncludingNewApps().forEach { module ->
+              val scopeList = ModuleDatabase.getModuleScope(module) ?: mutableListOf()
 
               val newScope =
                   ScopeEntry().apply {
@@ -367,8 +364,8 @@ object VectorService : IVectorDaemon.Stub() {
                   }
 
               scopeList.add(newScope)
-              if (!ModuleDatabase.setModuleScope(xposedModule, scopeList)) {
-                Log.e(TAG, "Failed to auto-include $moduleName for $xposedModule")
+              if (!ModuleDatabase.setModuleScope(module, scopeList)) {
+                Log.e(TAG, "Failed to auto-include $moduleName for $module")
               }
             }
           }
@@ -376,7 +373,7 @@ object VectorService : IVectorDaemon.Stub() {
       }
       Intent.ACTION_UID_REMOVED -> {
         // If the UID being removed was a module or a scoped app, refresh the cache.
-        if (isXposedModule || ConfigCache.state.scopes.keys.any { it.uid == uid }) {
+        if (isModule || ConfigCache.state.scopes.keys.any { it.uid == uid }) {
           ConfigCache.requestCacheUpdate()
         }
       }
@@ -397,7 +394,7 @@ object VectorService : IVectorDaemon.Stub() {
             putExtra(Intent.EXTRA_INTENT, intent)
             putExtra("android.intent.extra.PACKAGES", moduleName)
             putExtra(Intent.EXTRA_USER, userId)
-            putExtra("isXposedModule", isXposedModule)
+            putExtra("isModule", isModule)
             addFlags(FLAG_RECEIVER_INCLUDE_BACKGROUND or FLAG_RECEIVER_FROM_SHELL)
           }
 
@@ -408,8 +405,8 @@ object VectorService : IVectorDaemon.Stub() {
           }
     }
 
-    // If an actual Xposed module was updated (not removed), show a system notification.
-    if (moduleName != null && isXposedModule && !isRemovedAction && !isRemovedForAllUsers) {
+    // If an actual modern module was updated (not removed), show a system notification.
+    if (moduleName != null && isModule && !isRemovedAction && !isRemovedForAllUsers) {
       val scopes = ModuleDatabase.getModuleScope(moduleName) ?: emptyList()
       val isSystemModule = scopes.any { it.packageName == "system" }
       val isEnabled = ManagerService.getEnabledModules().contains(moduleName)

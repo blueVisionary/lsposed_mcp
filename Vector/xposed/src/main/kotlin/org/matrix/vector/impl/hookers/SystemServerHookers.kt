@@ -3,7 +3,6 @@ package org.matrix.vector.impl.hookers
 import io.github.libxposed.api.XposedInterface
 import org.matrix.vector.impl.VectorLifecycleManager
 import org.matrix.vector.impl.core.VectorDeopter
-import org.matrix.vector.impl.di.VectorBootstrap
 import org.matrix.vector.impl.hooks.VectorHookBuilder
 
 /**
@@ -68,10 +67,6 @@ object StartBootstrapServicesHooker : XposedInterface.Hooker {
 
     /** Dispatches module loading events. */
     fun dispatchSystemServerLoaded(classLoader: ClassLoader) {
-        // Dispatch to modern framework modules
         VectorLifecycleManager.dispatchSystemServerStarting(classLoader)
-
-        // Dispatch to legacy framework modules
-        VectorBootstrap.withLegacy { delegate -> delegate.onSystemServerLoaded(classLoader) }
     }
 }

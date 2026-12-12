@@ -8,8 +8,6 @@ import java.util.Collections
 import java.util.WeakHashMap
 import org.matrix.vector.util.Utils
 import org.matrix.vector.impl.VectorLifecycleManager
-import org.matrix.vector.impl.di.LegacyPackageInfo
-import org.matrix.vector.impl.di.VectorBootstrap
 
 /** Safe reflection helper */
 private inline fun <reified T> Any.getFieldValue(name: String): T? {
@@ -36,46 +34,14 @@ private object PackageContextHelper {
         activityThreadClass.getDeclaredMethod("currentProcessName").apply { isAccessible = true }
     }
 
-    data class ContextInfo(
-        val packageName: String,
-        val legacyPackageName: String,
-        val processName: String,
-        val isFirstPackage: Boolean,
-    )
+    data class ContextInfo(val packageName: String, val isFirstPackage: Boolean)
 
-    fun resolve(loadedApk: Any, apkPackageName: String): ContextInfo {
+    fun resolve(apkPackageName: String): ContextInfo {
         val boundPackage = currentPkgMethod.invoke(null) as? String
         val boundProcess = currentProcMethod.invoke(null) as? String
-
         val isFirstPackage =
             boundPackage != null && boundProcess != null && boundPackage == apkPackageName
-
-        val packageName: String
-        val processName: String
-        if (isFirstPackage) {
-            // Both are smart-cast here: `isFirstPackage` is a local val that already carries the
-            // null checks, so K2 tracks them through it and the assertions are redundant.
-            packageName = boundPackage
-            processName = boundProcess
-        } else {
-            packageName = apkPackageName
-            processName = boundPackage ?: apkPackageName
-        }
-
-        // The two APIs name this process differently, so keep both names.
-        //
-        // de.robv modules identify system server by lpparam.packageName == "android", so the
-        // android:ui process has always been handed "system" to keep the two apart. The modern
-        // API says the reverse: "system" is the virtual name for system server, while "android"
-        // stays a real scope target precisely because some of its components declare
-        // android:process=":ui". Reporting android:ui as "system" there hid the real package.
-        //
-        // In system server itself currentPackageName() is null, so isFirstPackage is false and
-        // both names are already "android"; only android:ui is affected.
-        val legacyPackageName =
-            if (isFirstPackage && packageName == "android") "system" else packageName
-
-        return ContextInfo(packageName, legacyPackageName, processName, isFirstPackage)
+        return ContextInfo(if (isFirstPackage) boundPackage else apkPackageName, isFirstPackage)
     }
 }
 
@@ -92,14 +58,7 @@ object LoadedApkCtorHooker : XposedInterface.Hooker {
         val result = chain.proceed()
         val loadedApk = chain.thisObject ?: return result
 
-        val packageName = loadedApk.getFieldValue<String>("mPackageName") ?: return result
-
-        VectorBootstrap.withLegacy { delegate ->
-            if (!delegate.isResourceHookingDisabled) {
-                val resDir = loadedApk.getFieldValue<String>("mResDir")
-                delegate.setPackageNameForResDir(packageName, resDir)
-            }
-        }
+        if (loadedApk.getFieldValue<String>("mPackageName") == null) return result
 
         // OnePlus workaround to avoid custom opt crashing
         val isPreload =
@@ -133,7 +92,7 @@ object LoadedApkCreateAppFactoryHooker : XposedInterface.Hooker {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val apkPackageName =
                 loadedApk.getFieldValue<String>("mPackageName") ?: appInfo.packageName
-            val ctx = PackageContextHelper.resolve(loadedApk, apkPackageName)
+            val ctx = PackageContextHelper.resolve(apkPackageName)
 
             VectorLifecycleManager.dispatchPackageLoaded(
                 ctx.packageName,
@@ -147,15 +106,10 @@ object LoadedApkCreateAppFactoryHooker : XposedInterface.Hooker {
     }
 }
 
-/** Modern API Phase: onPackageReady and Legacy Phase: handleLoadPackage */
+/** Dispatches onPackageReady after the application's class loader is available. */
 object LoadedApkCreateCLHooker : XposedInterface.Hooker {
-    // intercepting createOrUpdateClassLoaderLocked(List<String> addedPaths)
     override fun intercept(chain: XposedInterface.Chain): Any? {
         val loadedApk = chain.thisObject ?: return chain.proceed()
-
-        // Proceed: Modern modules need onPackageReady even for Split APKs (args[0] != null)
-        val isInitialLoad =
-            chain.args.firstOrNull() == null && LoadedApkTracker.activeApks.contains(loadedApk)
         val result = chain.proceed()
 
         try {
@@ -166,9 +120,8 @@ object LoadedApkCreateCLHooker : XposedInterface.Hooker {
             val defaultClassLoader =
                 loadedApk.getFieldValue<ClassLoader>("mDefaultClassLoader") ?: classLoader
 
-            val ctx = PackageContextHelper.resolve(loadedApk, apkPackageName)
+            val ctx = PackageContextHelper.resolve(apkPackageName)
 
-            // Dispatch Modern Lifecycle: onPackageReady
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val appComponentFactory = loadedApk.getFieldValue<Any>("mAppComponentFactory")
                 VectorLifecycleManager.dispatchPackageReady(
@@ -181,23 +134,6 @@ object LoadedApkCreateCLHooker : XposedInterface.Hooker {
                 )
             }
 
-            // Legacy API: Only dispatch once during initial load
-            if (isInitialLoad) {
-                val mIncludeCode = loadedApk.getFieldValue<Boolean>("mIncludeCode") ?: true
-                if (ctx.isFirstPackage || mIncludeCode) {
-                    VectorBootstrap.withLegacy { delegate ->
-                        delegate.onPackageLoaded(
-                            LegacyPackageInfo(
-                                ctx.legacyPackageName,
-                                ctx.processName,
-                                classLoader,
-                                appInfo,
-                                ctx.isFirstPackage,
-                            )
-                        )
-                    }
-                }
-            }
         } catch (t: Throwable) {
             Utils.logE("LoadedApkCreateCLHooker failed in post-proceed phase", t)
         } finally {

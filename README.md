@@ -1,6 +1,6 @@
 # LSPosed MCP
 
-项目已进入研发阶段。当前实现包含 PC MCP Server、手机 Agent root 模块、Vector 最小接口适配、分析模块 APK 和探针 APK。已在设备 `99b2b08`（Android 13、arm64、APatch）对 `com.bKash.customerapp` 执行 Java/native Hook 真机测试；单设备测试不能替代下述完整发布矩阵验收。
+项目已进入研发阶段。当前实现包含 PC MCP Server、手机 Agent root 模块、Vector 最小接口适配、分析模块 APK 和探针 APK。已在 `99b2b08`（Android 13、arm64、APatch）执行目标 App Hook 测试，并在 `f32d99ee`（Android 15、arm64、APatch）验证仅标准 `META-INF/xposed/` 的现代 LSPosed 模块加载、Java/native Hook 和传统模块拒绝；单设备测试不能替代下述完整发布矩阵验收。
 
 - [架构方案](docs/architecture.md)：产物边界、连接方式、任务与规则、Hook、事件和自动预检。
 - [验收标准与测试计划](docs/acceptance-test-plan.md)：发布矩阵建议、验收门槛和逐项测试案例。
@@ -22,7 +22,7 @@ python3 tools/package_agent.py
 
 `Vector/` 及其依赖以普通源码文件纳入本仓库，后续修改直接在本仓库提交。上游来源和导入时的基线提交记录在 `patches/vector/source-repositories.json`；各目录保留原有许可证，Vector 遵循 GPL-3.0。`patches/vector/upstream.json` 和补丁文件保留用于历史参考，当前代码以 `Vector/` 为准。可用 `python3 tools/prepare_vector.py --check` 检查源码目录；显式指定其他 `--directory` 时仍支持从原始基线和补丁恢复独立工作副本。
 
-定制 Vector 支持第三方传统模块及标准现代模块入口，保留原有作用域机制。JNI 注册采集按规则开启，已发布 native Hook 无法安全撤销时要求重启目标进程。修改范围、验证结果及部署后待测项见 [模块兼容性与按需采集记录](docs/module-compatibility-and-lifecycle.md)。
+定制 Vector 仅支持现代 LSPosed 模块及标准模块入口，保留作用域、Hook、热重载和远程配置能力。传统 Xposed 模块兼容层已移除；框架自身需要的反射与 before/after Hook 已迁移到 Vector 自有实现。JNI 注册采集按规则开启，已发布 native Hook 无法安全撤销时要求重启目标进程。修改范围、验证结果及部署后待测项见 [模块兼容性与按需采集记录](docs/module-compatibility-and-lifecycle.md)。
 
 产物位于 `dist/lsposed-mcp-agent.zip`、`android/module/build/outputs/apk/debug/module-debug.apk` 和 `Vector/zygisk/release/` 中的定制 Vector ZIP。将 Agent ZIP 交给 Magisk/APatch 安装，将分析模块 APK 安装到手机，再使用定制 Vector；重启后检查三者状态。Agent 首次启动会在 `/data/adb/runtime_analysis_service/identity.json` 生成设备身份。
 
@@ -30,7 +30,7 @@ python3 tools/package_agent.py
 
 Agent root 模块 ID 已改为 `runtime_analysis_service`。从旧模块升级时，先禁用旧模块，再安装新 ZIP 并重启；新模块首次启动会把旧数据目录迁移到新目录，保留设备身份、任务和事件。确认新 Agent 正常后再卸载旧模块，避免两个 Agent 同时运行。
 
-此定制 Vector 不设置模块包名白名单。第三方 Xposed 模块启用并配置作用域后，按 Vector 的正常加载流程注入，包括目标 App 和 `system_server`。支持传统模块的 `assets/xposed_init`、现代模块的标准 `META-INF/xposed/` 元数据，以及现有分析模块的 `META-INF/runtime/` 元数据；同一 APK 同时包含两套现代元数据时，统一优先读取标准路径，不混用入口、属性或作用域。API 支持范围仍以 Vector 上游为准：传统 Xposed API 和现代 libxposed API 101/102，API 100 模块需升级。当前定制版不强制 API 102 模块的旧 API 访问限制。
+此定制 Vector 不设置模块包名白名单。第三方现代 LSPosed 模块启用并配置作用域后，按 Vector 的正常加载流程注入，包括目标 App 和 `system_server`。支持现代模块的标准 `META-INF/xposed/` 元数据以及现有分析模块的 `META-INF/runtime/` 元数据；同一 APK 同时包含两套现代元数据时，统一优先读取标准路径，不混用入口、属性或作用域。仅支持现代 libxposed API 101/102，API 100 模块需升级；传统 `assets/xposed_init` 和 `de.robv.android.xposed` API 不再提供。
 
 ## VPN 与 SIM 调用监控
 

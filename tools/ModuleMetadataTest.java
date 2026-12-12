@@ -16,6 +16,7 @@ import org.matrix.vector.ui.module.ModuleManifest;
 public final class ModuleMetadataTest {
     private static boolean inspectManager;
     private static android.content.pm.PackageManager packageManager;
+
     private static void require(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
     }
@@ -26,58 +27,79 @@ public final class ModuleMetadataTest {
         archive.closeEntry();
     }
 
+    private static void modernEntries(ZipOutputStream archive, String metadata, int api,
+                                      String entryClass, String library, String scope) throws Exception {
+        entry(archive, metadata + "/java_init.list", (entryClass + "\n").getBytes(StandardCharsets.UTF_8));
+        entry(archive, metadata + "/native_init.list", (library + "\n").getBytes(StandardCharsets.UTF_8));
+        entry(archive, metadata + "/module.prop", ("targetApiVersion=" + api
+                + "\nminApiVersion=" + api + "\nstaticScope=true\n").getBytes(StandardCharsets.UTF_8));
+        entry(archive, metadata + "/scope.list", (scope + "\n").getBytes(StandardCharsets.UTF_8));
+    }
+
     private static File fixture(File directory, byte[] dex, String name, String metadata,
-                                int api, boolean legacy, boolean both) throws Exception {
+                                int api) throws Exception {
         File file = new File(directory, name + ".apk");
         try (ZipOutputStream archive = new ZipOutputStream(new FileOutputStream(file))) {
             entry(archive, "classes.dex", dex);
-            if (legacy) entry(archive, "assets/xposed_init", "example.thirdparty.Entry\n".getBytes(StandardCharsets.UTF_8));
-            else {
-                entry(archive, metadata + "/java_init.list", "example.thirdparty.Entry\n".getBytes(StandardCharsets.UTF_8));
-                entry(archive, metadata + "/native_init.list", "libexample.so\n".getBytes(StandardCharsets.UTF_8));
-                entry(archive, metadata + "/module.prop", ("targetApiVersion=" + api
-                        + "\nminApiVersion=" + api + "\nstaticScope=true\n").getBytes(StandardCharsets.UTF_8));
-                entry(archive, metadata + "/scope.list", "example.target\n".getBytes(StandardCharsets.UTF_8));
-                if (both) {
-                    entry(archive, "META-INF/xposed/java_init.list", "example.other.Entry\n".getBytes(StandardCharsets.UTF_8));
-                    entry(archive, "META-INF/xposed/module.prop", "targetApiVersion=100\n".getBytes(StandardCharsets.UTF_8));
-                }
-            }
+            modernEntries(archive, metadata, api, "example.thirdparty.Entry", "libexample.so", "example.target");
         }
         return file;
     }
 
-    private static void verify(File file, int api, boolean legacy) throws Exception {
-        System.out.println("Checking " + file.getName());
-        ModuleLoad loaded = FileSystem.INSTANCE.loadModule(file.getPath(), false);
-        System.out.println("Daemon result: " + loaded.getClass().getSimpleName());
-        if (api == 100) {
-            require(loaded instanceof ModuleLoad.UnsupportedApi, "API 100 must remain explicitly unsupported");
-            return;
+    private static File legacyFixture(File directory, byte[] dex) throws Exception {
+        File file = new File(directory, "legacy.apk");
+        try (ZipOutputStream archive = new ZipOutputStream(new FileOutputStream(file))) {
+            entry(archive, "classes.dex", dex);
+            entry(archive, "assets/xposed_init", "example.thirdparty.Entry\n".getBytes(StandardCharsets.UTF_8));
         }
-        require(loaded instanceof ModuleLoad.Loaded, "module not loaded: " + file);
-        ModuleCode code = ((ModuleLoad.Loaded) loaded).getApk();
-        require(code.moduleClassNames.equals(java.util.List.of("example.thirdparty.Entry")), "entry mismatch");
-        require(code.legacy == legacy && code.targetApiVersion == api, "API/legacy mismatch");
-        require(code.preLoadedDexes.size() == 1, "DEX was not loaded");
+        return file;
+    }
+
+    private static ApplicationInfo applicationInfo(File file, boolean legacy) {
         ApplicationInfo info = new ApplicationInfo();
         info.packageName = "example.thirdparty.module";
         info.sourceDir = file.getPath();
         info.metaData = new Bundle();
         if (legacy) info.metaData.putInt("xposedminversion", 93);
+        return info;
+    }
+
+    private static void verifyModern(File file, int api) throws Exception {
+        verifyModern(file, api, "example.thirdparty.Entry", "libexample.so", "example.target");
+    }
+
+    private static void verifyModern(File file, int api, String entryClass,
+                                     String library, String scope) throws Exception {
+        System.out.println("Checking " + file.getName());
+        ModuleLoad loaded = FileSystem.INSTANCE.loadModule(file.getPath(), false);
+        require(loaded instanceof ModuleLoad.Loaded, "module not loaded: " + file);
+        ModuleCode code = ((ModuleLoad.Loaded) loaded).getApk();
+        require(code.moduleClassNames.equals(java.util.List.of(entryClass)), "entry mismatch");
+        require(code.targetApiVersion == api, "API mismatch");
+        require(code.moduleLibraryNames.equals(java.util.List.of(library)), "native entry mismatch");
+        require(code.preLoadedDexes.size() == 1, "DEX was not loaded");
+        require(FileSystem.INSTANCE.readStaticScope(file.getPath()).equals(Set.of(scope)), "daemon scope mismatch");
         if (inspectManager) {
-            ModuleManifest manifest = ModuleDetection.INSTANCE.inspect(info, packageManager);
-            require(manifest.isModule() && manifest.isLegacy() == legacy, "manager did not recognize module");
-            if (!legacy) {
-                require(manifest.getTargetApiVersion() == api, "manager API mismatch");
-                require(manifest.getStaticScope() && manifest.getScope().equals(java.util.List.of("example.target")), "manager scope mismatch");
-            }
-        }
-        if (!legacy) {
-            require(code.moduleLibraryNames.equals(java.util.List.of("libexample.so")), "native entry mismatch");
-            require(FileSystem.INSTANCE.readStaticScope(file.getPath()).equals(Set.of("example.target")), "daemon scope mismatch");
+            ModuleManifest manifest = ModuleDetection.INSTANCE.inspect(applicationInfo(file, false), packageManager);
+            require(manifest.isModule(), "manager did not recognize LSPosed module");
+            require(manifest.getTargetApiVersion() == api, "manager API mismatch");
+            require(manifest.getStaticScope() && manifest.getScope().equals(java.util.List.of(scope)), "manager scope mismatch");
         }
         for (android.os.SharedMemory memory : code.preLoadedDexes) memory.close();
+    }
+
+    private static void verifyUnsupported100(File file) {
+        ModuleLoad loaded = FileSystem.INSTANCE.loadModule(file.getPath(), false);
+        require(loaded instanceof ModuleLoad.UnsupportedApi, "API 100 must remain explicitly unsupported");
+    }
+
+    private static void verifyLegacyRejected(File file) {
+        ModuleLoad loaded = FileSystem.INSTANCE.loadModule(file.getPath(), false);
+        require(loaded instanceof ModuleLoad.Unusable, "legacy Xposed module must be rejected");
+        if (inspectManager) {
+            ModuleManifest manifest = ModuleDetection.INSTANCE.inspect(applicationInfo(file, true), packageManager);
+            require(!manifest.isModule(), "manager must not recognize legacy Xposed module");
+        }
     }
 
     public static void main(String[] arguments) throws Exception {
@@ -95,12 +117,22 @@ public final class ModuleMetadataTest {
         try (ZipFile source = new ZipFile(arguments[1])) {
             dex = source.getInputStream(source.getEntry("classes.dex")).readAllBytes();
         }
-        verify(fixture(directory, dex, "modern101", "META-INF/xposed", 101, false, false), 101, false);
-        verify(fixture(directory, dex, "modern102", "META-INF/xposed", 102, false, false), 102, false);
-        verify(fixture(directory, dex, "runtime102", "META-INF/runtime", 102, false, false), 102, false);
-        verify(fixture(directory, dex, "both", "META-INF/runtime", 102, false, true), 102, false);
-        verify(fixture(directory, dex, "legacy", "", 0, true, false), 0, true);
-        verify(fixture(directory, dex, "unsupported100", "META-INF/xposed", 100, false, false), 100, false);
-        System.out.println("PASS: real daemon metadata reader: third-party legacy, API 101/102, runtime compatibility, static scopes, precedence, API 100 refusal; manager=" + inspectManager);
+        verifyModern(fixture(directory, dex, "modern101", "META-INF/xposed", 101), 101);
+        verifyModern(fixture(directory, dex, "modern102", "META-INF/xposed", 102), 102);
+        verifyModern(fixture(directory, dex, "runtime102", "META-INF/runtime", 102), 102);
+
+        File both = new File(directory, "both.apk");
+        try (ZipOutputStream archive = new ZipOutputStream(new FileOutputStream(both))) {
+            entry(archive, "classes.dex", dex);
+            modernEntries(archive, "META-INF/runtime", 101,
+                    "example.thirdparty.Entry", "libexample.so", "example.target");
+            modernEntries(archive, "META-INF/xposed", 102,
+                    "example.other.Entry", "libother.so", "example.standard");
+        }
+        verifyModern(both, 102, "example.other.Entry", "libother.so", "example.standard");
+
+        verifyLegacyRejected(legacyFixture(directory, dex));
+        verifyUnsupported100(fixture(directory, dex, "unsupported100", "META-INF/xposed", 100));
+        System.out.println("PASS: LSPosed API 101/102, runtime metadata, static scopes, standard precedence, legacy rejection, API 100 refusal; manager=" + inspectManager);
     }
 }

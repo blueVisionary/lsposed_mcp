@@ -9,7 +9,6 @@ import java.lang.reflect.Method
 object HookBridge {
     @JvmStatic
     external fun hookMethod(
-        useModernApi: Boolean,
         hookMethod: Executable,
         hooker: Class<*>,
         priority: Int,
@@ -18,7 +17,6 @@ object HookBridge {
 
     @JvmStatic
     external fun unhookMethod(
-        useModernApi: Boolean,
         hookMethod: Executable,
         callback: Any?,
     ): Boolean
@@ -36,7 +34,6 @@ object HookBridge {
      */
     @JvmStatic
     external fun replaceCallback(
-        useModernApi: Boolean,
         hookMethod: Executable,
         oldCallback: Any?,
         newCallback: Any?,
@@ -68,8 +65,8 @@ object HookBridge {
     /**
      * Runs [executable]'s own body, skipping the trampoline of every hook installed on it.
      *
-     * The one dispatch primitive behind the whole invoker family, and behind the legacy bridge.
-     * JNI performs no access control, which is what lets an invocation through an invoker bypass
+     * The one dispatch primitive behind the whole invoker family. JNI performs no access control,
+     * which is what lets an invocation through an invoker bypass
      * access checks - and no receiver or argument check either, so this refuses against
      * [parameterTypes] everything reflection would refuse. Callers refuse it earlier still, so that
      * their own refusal is not reported as something the call produced.
@@ -118,9 +115,9 @@ object HookBridge {
     /** Returns null when [method] carries no hooks at all. */
     @JvmStatic
     external fun callbackSnapshot(
-        hooker_callback: Class<*>,
+        hookerCallback: Class<*>,
         method: Executable,
-    ): Array<Array<Any?>>?
+    ): Array<Any?>?
 
     /**
      * Locates a class's static initializer without initializing it.

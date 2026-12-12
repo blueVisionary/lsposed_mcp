@@ -28,7 +28,6 @@
     <string name="issue_dex2oat_summary">Einige System-Properties wurden entfernt oder geändert. Module greifen nach einem App-Update womöglich nicht mehr.</string>
 
     <string name="system_status">Systemstatus</string>
-    <string name="info_api_version">Xposed-API</string>
     <string name="info_framework_version">Framework</string>
     <string name="info_manager_package">Manager-Paket</string>
     <string name="info_dex2oat">dex2oat-Wrapper</string>
@@ -118,7 +117,6 @@
     <string name="modules_filter_active">Aktiv</string>
     <string name="modules_filter_inactive">Inaktiv</string>
     <string name="modules_incompatible">Benötigt libxposed-API %1$d, die dieses Framework nicht bereitstellt.</string>
-    <string name="modules_incompatible_legacy">Benötigt Xposed-API %1$d, die dieses Framework nicht bereitstellt.</string>
     <string name="modules_api_behind">Für libxposed-API %1$d gebaut. API %2$d hat die Schnittstelle geändert, daher funktioniert dieses Modul möglicherweise nicht vollständig.</string>
     <string name="modules_no_daemon">Vector läuft nicht, deshalb ist die Modulliste nicht verfügbar. Öffne den Systemstatus auf der Startseite, um zu sehen, warum.</string>
 
@@ -203,7 +201,6 @@
     <string name="modules_scope_framework">Hookt das System-Framework</string>
     <string name="scope_origin_locked">Vom Modul festgelegt</string>
     <string name="scope_origin_chosen">Deine Wahl</string>
-    <string name="scope_origin_derived">Immer im Geltungsbereich</string>
     <string name="modules_selection_clear">Auswahl aufheben</string>
     <plurals name="modules_selected">
         <item quantity="one">%1$d ausgewählt</item>
@@ -281,7 +278,6 @@
     <string name="update_failed_download">Das Update konnte nicht geladen werden.</string>
     <string name="update_failed_exit">Das Installationsprogramm ist fehlgeschlagen (Exit %1$d).</string>
     <string name="scope_framework_shared">Ein Prozess, den sich alle Benutzer teilen — das betrifft das ganze Gerät</string>
-    <string name="scope_self_hook">Dieses Modul wird in seine eigene App geladen — so meldet es, dass es aktiv ist</string>
     <string name="update_no_output">Das Installationsprogramm hat nichts ausgegeben.</string>
     <string name="update_versions">Alle Versionen</string>
     <string name="update_installed">Installiert</string>

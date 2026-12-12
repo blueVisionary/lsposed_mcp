@@ -760,11 +760,7 @@ private fun ModuleRow(
             {
                 Text(
                     text =
-                        stringResource(
-                            if (module.isLegacy) R.string.modules_incompatible_legacy
-                            else R.string.modules_incompatible,
-                            module.minVersion,
-                        ),
+                        stringResource(R.string.modules_incompatible, module.minVersion),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.error,
                 )
@@ -834,7 +830,7 @@ private fun ModuleRow(
 private val ICON_SIZE = 48.dp
 
 /**
- * `API 101` / `Xposed 93`, with the scale small and quiet and the number carrying the colour.
+ * `API 101`, with the scale small and quiet and the number carrying the colour.
  *
  * The scale name is context that rarely changes; the number is the fact being checked. A module
  * that declares no API at all shows `API ?` rather than a sentence — it is the same shape as every
@@ -846,11 +842,7 @@ private fun ApiBadge(module: InstalledModule, incompatible: Boolean) {
     // Map the module's declared API onto the shared badge: an undeclared value shows "?" and takes
     // the error treatment, the same as an incompatible one.
     SharedApiBadge(
-        label =
-            stringResource(
-                if (module.isLegacy) R.string.modules_api_scale_legacy
-                else R.string.modules_api_scale_modern
-            ),
+        label = stringResource(R.string.modules_api_scale_modern),
         value = if (undeclared) "?" else module.apiVersion.toString(),
         incompatible = incompatible || undeclared,
     )

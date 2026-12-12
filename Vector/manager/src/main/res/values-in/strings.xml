@@ -32,7 +32,6 @@
     <string name="issue_dex2oat_summary">Beberapa properti sistem dihapus atau diubah. Modul bisa berhenti bekerja setelah sebuah aplikasi diperbarui.</string>
 
     <string name="system_status">Status sistem</string>
-    <string name="info_api_version">API Xposed</string>
     <string name="info_framework_version">Framework</string>
     <string name="info_manager_package">Paket pengelola</string>
     <string name="info_dex2oat">Pembungkus dex2oat</string>
@@ -117,7 +116,6 @@
     <string name="modules_filter_active">Aktif</string>
     <string name="modules_filter_inactive">Nonaktif</string>
     <string name="modules_incompatible">Membutuhkan libxposed API %1$d, yang tidak disediakan framework ini.</string>
-    <string name="modules_incompatible_legacy">Butuh API Xposed %1$d, yang tidak disediakan framework ini.</string>
     <string name="modules_api_behind">Dibuat untuk libxposed API %1$d. API %2$d mengubah antarmukanya, jadi modul ini mungkin tidak berfungsi penuh.</string>
     <string name="modules_no_daemon">Vector tidak berjalan, jadi daftar modul tidak tersedia. Buka status sistem dari Beranda untuk melihat sebabnya.</string>
 
@@ -201,7 +199,6 @@
     <string name="modules_scope_framework">Meng-hook framework sistem</string>
     <string name="scope_origin_locked">Ditetapkan oleh modul</string>
     <string name="scope_origin_chosen">Pilihan Anda</string>
-    <string name="scope_origin_derived">Selalu dalam cakupan</string>
     <string name="modules_selection_clear">Batalkan pilihan</string>
     <plurals name="modules_selected">
         <item quantity="other">%1$d dipilih</item>
@@ -275,7 +272,6 @@
     <string name="update_failed_download">Pembaruan tidak bisa diunduh.</string>
     <string name="update_failed_exit">Pemasang gagal (kode %1$d).</string>
     <string name="scope_framework_shared">Satu proses yang dipakai bersama semua pengguna, jadi ini memengaruhi seluruh perangkat</string>
-    <string name="scope_self_hook">Modul ini dimuat ke dalam aplikasinya sendiri, begitulah cara ia melaporkan bahwa dirinya aktif</string>
     <string name="update_no_output">Pemasang tidak mengeluarkan apa pun.</string>
     <string name="update_versions">Semua versi</string>
     <string name="update_installed">Terpasang</string>

@@ -244,7 +244,7 @@ class StatusCommand : Callable<Int> {
   }
 }
 
-@Command(name = "modules", description = ["Manage Xposed modules"])
+@Command(name = "modules", description = ["Manage modules"])
 class ModulesCommand {
   @ParentCommand lateinit var parent: Cli
 

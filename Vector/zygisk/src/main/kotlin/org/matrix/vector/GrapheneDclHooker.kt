@@ -1,9 +1,9 @@
 package org.matrix.vector
 
 import android.content.pm.ApplicationInfo
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import org.matrix.vector.impl.hooks.VectorBridge
+import org.matrix.vector.impl.hooks.VectorMethodHook
+import org.matrix.vector.impl.utils.VectorHelpers
 import org.matrix.vector.util.Utils
 
 /**
@@ -48,7 +48,7 @@ object GrapheneDclHooker {
         // DCL as allowed for the manager host, so neither the DexFile checks nor the kernel
         // execmem/execmod flags derived from the same verdict are armed.
         val exempt =
-            object : XC_MethodHook() {
+            object : VectorMethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam<*>) {
                     val appInfo = param.args.getOrNull(2) as? ApplicationInfo
                     if (appInfo?.packageName == BuildConfig.InjectedPackageName) {
@@ -60,13 +60,13 @@ object GrapheneDclHooker {
         for (className in ASW_DCL_CLASSES) {
             val aswClass =
                 try {
-                    XposedHelpers.findClass(className, this.javaClass.classLoader)
-                } catch (_: XposedHelpers.ClassNotFoundError) {
+                    VectorHelpers.findClass(className, this.javaClass.classLoader)
+                } catch (_: ClassNotFoundException) {
                     return // Not GrapheneOS.
                 }
 
             try {
-                XposedBridge.hookAllMethods(aswClass, "getImmutableValue", exempt)
+                VectorBridge.hookAllMethods(aswClass, "getImmutableValue", exempt)
             } catch (e: Throwable) {
                 Utils.logE("Failed to patch GrapheneOS DCL restriction ($className)", e)
             }

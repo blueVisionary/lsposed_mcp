@@ -392,30 +392,6 @@ object ConfigCache {
         }
       }
 
-      // A legacy module reports being active by hooking a method in its own app, so it has to be
-      // in its own scope before it can say anything at all. The manager used to add that row on
-      // every save and hide it again on read; #796 dropped both halves, and every legacy module
-      // has reported itself inactive since (#816).
-      //
-      // Derived here rather than stored, so a configuration written by those builds needs no
-      // repair and nothing that replaces the scope table can drop it again. Legacy is the
-      // loader's own verdict, so a module built against API 101 keeps its own process to itself.
-      newModules.values
-          .filter { it.code?.legacy == true }
-          .forEach { module ->
-            // The users holding it, for the same reason as the self-scope above: the other users
-            // have no copy for the module to report itself active in.
-            moduleUsers[module.packageName].orEmpty().forEach { userId ->
-              val pkgInfo =
-                  packageManager?.getPackageInfoWithComponents(
-                      module.packageName, MATCH_ALL_FLAGS, userId) ?: return@forEach
-              val moduleUid = pkgInfo.applicationInfo?.uid ?: return@forEach
-              pkgInfo.fetchProcesses().forEach { processName ->
-                addToScope(processName, moduleUid, module)
-              }
-            }
-          }
-
       // --- ATOMIC STATE SWAP ---
       //
       // Against the *current* state, not against the copy taken at the top of this function. A
@@ -570,7 +546,7 @@ object ConfigCache {
   private fun stageNativeLibrariesFor(module: LoadedModule) {
     val file = module.code ?: return
     // system_server asks for its modules early enough that the cache may not have been built yet,
-    // and this is the same reason getPrefsPath does not trust the field either.
+    // before the cache has been built.
     setupMiscPath()
     val misc = state.miscPath ?: return
     file.nativeLibraryDir =
@@ -586,8 +562,7 @@ object ConfigCache {
       runCatching {
             java.util.zip.ZipFile(apk).use { zip ->
               zip.getEntry("META-INF/runtime/java_init.list") != null ||
-                  zip.getEntry("META-INF/xposed/java_init.list") != null ||
-                  zip.getEntry("assets/xposed_init") != null
+                  zip.getEntry("META-INF/xposed/java_init.list") != null
             }
           }
           .getOrDefault(false)
@@ -607,44 +582,4 @@ object ConfigCache {
     return !state.scopes.containsKey(scope)
   }
 
-  fun getPrefsPath(packageName: String, uid: Int): String {
-    setupMiscPath()
-    val basePath = state.miscPath ?: throw IllegalStateException("Fatal: miscPath not initialized!")
-
-    val userId = uid / PER_USER_RANGE
-    val userSuffix = if (userId == 0) "" else userId.toString()
-    val path = basePath.resolve("prefs$userSuffix").resolve(packageName)
-
-    val module = state.modules[packageName]
-    if (module != null && module.appId == uid % PER_USER_RANGE) {
-      runCatching {
-            // Ensure the directory exists first
-            if (!Files.exists(path)) {
-              Files.createDirectories(path)
-            }
-
-            Files.walk(path).use { stream ->
-              stream.forEach { p ->
-                val pathStr = p.toString()
-
-                // Change Owner
-                Os.chown(pathStr, uid, uid)
-
-                // Set Permissions using Octal
-                // Root folder must be word-readable for monitoring
-                val mode =
-                    when {
-                      p == path -> "755".toInt(8) // Root folder: 755
-                      Files.isDirectory(p) -> "711".toInt(8) // Sub-folders: 711
-                      else -> "744".toInt(8) // Files: 744
-                    }
-
-                Os.chmod(pathStr, mode)
-              }
-            }
-          }
-          .onFailure { Log.e(TAG, "Failed to prepare prefs path: $path", it) }
-    }
-    return path.toString()
-  }
 }

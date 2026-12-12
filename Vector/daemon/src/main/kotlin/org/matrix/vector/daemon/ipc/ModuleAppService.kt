@@ -163,7 +163,7 @@ class ModuleAppService(private val loadedModule: LoadedModule) : IXposedService.
       val attempt = Any()
       if (sending.putIfAbsent(uid, attempt) != null) return
       val module = ConfigCache.getModuleByUid(uid)
-      if (module?.code?.legacy != false) {
+      if (module?.code == null) {
         sending.remove(uid, attempt)
         return
       }

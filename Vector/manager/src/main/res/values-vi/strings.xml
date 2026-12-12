@@ -28,7 +28,6 @@
     <string name="issue_dex2oat_summary">Một số thuộc tính hệ thống đã bị xoá hoặc thay đổi. Mô-đun có thể ngừng tác dụng sau khi một ứng dụng cập nhật.</string>
 
     <string name="system_status">Trạng thái hệ thống</string>
-    <string name="info_api_version">API Xposed</string>
     <string name="info_framework_version">Framework</string>
     <string name="info_manager_package">Gói của trình quản lý</string>
     <string name="info_dex2oat">Lớp bọc dex2oat</string>
@@ -113,7 +112,6 @@
     <string name="modules_filter_active">Đang bật</string>
     <string name="modules_filter_inactive">Đang tắt</string>
     <string name="modules_incompatible">Cần libxposed API %1$d, mà framework này không cung cấp.</string>
-    <string name="modules_incompatible_legacy">Cần API Xposed %1$d, framework này không cung cấp.</string>
     <string name="modules_api_behind">Được dựng cho libxposed API %1$d. API %2$d đã đổi giao diện nên mô-đun này có thể không chạy đầy đủ.</string>
     <string name="modules_no_daemon">Vector không chạy nên không lấy được danh sách mô-đun. Mở trạng thái hệ thống ở trang chính để xem vì sao.</string>
 
@@ -197,7 +195,6 @@
     <string name="modules_scope_framework">Hook framework hệ thống</string>
     <string name="scope_origin_locked">Do mô-đun cố định</string>
     <string name="scope_origin_chosen">Bạn chọn</string>
-    <string name="scope_origin_derived">Luôn trong phạm vi</string>
     <string name="modules_selection_clear">Bỏ chọn</string>
     <plurals name="modules_selected">
         <item quantity="other">Đã chọn %1$d</item>
@@ -271,7 +268,6 @@
     <string name="update_failed_download">Không tải được bản cập nhật.</string>
     <string name="update_failed_exit">Trình cài đặt thất bại (mã %1$d).</string>
     <string name="scope_framework_shared">Một tiến trình dùng chung cho mọi người dùng, nên việc này ảnh hưởng toàn thiết bị</string>
-    <string name="scope_self_hook">Mô-đun này được nạp vào chính ứng dụng của nó, đó là cách nó báo rằng mình đang hoạt động</string>
     <string name="update_no_output">Trình cài đặt không xuất ra gì cả.</string>
     <string name="update_versions">Tất cả phiên bản</string>
     <string name="update_installed">Đang dùng</string>

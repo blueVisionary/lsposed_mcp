@@ -28,7 +28,6 @@
     <string name="issue_dex2oat_summary">Bazı sistem özellikleri kaldırılmış ya da değiştirilmiş. Bir uygulama güncellendikten sonra modüller etkisini yitirebilir.</string>
 
     <string name="system_status">Sistem durumu</string>
-    <string name="info_api_version">Xposed API\'si</string>
     <string name="info_framework_version">Çatı</string>
     <string name="info_manager_package">Yönetici paketi</string>
     <string name="info_dex2oat">dex2oat sarmalayıcısı</string>
@@ -118,7 +117,6 @@
     <string name="modules_filter_active">Etkin</string>
     <string name="modules_filter_inactive">Etkin değil</string>
     <string name="modules_incompatible">libxposed API %1$d gerekiyor; bu çerçeve onu sağlamıyor.</string>
-    <string name="modules_incompatible_legacy">Xposed API %1$d gerekiyor; bu çatı onu sağlamıyor.</string>
     <string name="modules_api_behind">libxposed API %1$d için derlendi. API %2$d arayüzü değiştirdi; bu modül tam çalışmayabilir.</string>
     <string name="modules_no_daemon">Vector çalışmıyor, bu yüzden modül listesi alınamıyor. Nedenini görmek için Ana sayfadan sistem durumunu açın.</string>
 
@@ -203,7 +201,6 @@
     <string name="modules_scope_framework">Sistem çatısına hook takar</string>
     <string name="scope_origin_locked">Modül tarafından sabitlendi</string>
     <string name="scope_origin_chosen">Sizin seçiminiz</string>
-    <string name="scope_origin_derived">Her zaman kapsamda</string>
     <string name="modules_selection_clear">Seçimi temizle</string>
     <plurals name="modules_selected">
         <item quantity="one">%1$d seçildi</item>
@@ -281,7 +278,6 @@
     <string name="update_failed_download">Güncelleme indirilemedi.</string>
     <string name="update_failed_exit">Kurulum programı başarısız oldu (çıkış %1$d).</string>
     <string name="scope_framework_shared">Tüm kullanıcıların paylaştığı tek bir süreç, dolayısıyla bu cihazın tamamını etkiler</string>
-    <string name="scope_self_hook">Bu modül kendi uygulamasına yüklenir, etkin olduğunu böyle bildirir</string>
     <string name="update_no_output">Kurulum programı hiçbir çıktı üretmedi.</string>
     <string name="update_versions">Tüm sürümler</string>
     <string name="update_installed">Kurulu</string>

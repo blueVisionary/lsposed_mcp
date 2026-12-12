@@ -286,7 +286,6 @@ object FileSystem {
     val preLoadedDexes = mutableListOf<SharedMemory>()
     val moduleClassNames = mutableListOf<String>()
     val moduleLibraryNames = mutableListOf<String>()
-    var isLegacy = false
     var exceptionPassthrough = false
     var targetApiVersion = 0
     var autoHotReload = false
@@ -300,10 +299,7 @@ object FileSystem {
             val props =
                 Properties().apply {
                   zip.getEntry("$metadataPath/module.prop")?.let { entry ->
-                    // Properties.load rejects a malformed \uXXXX escape, which the old hand-rolled
-                    // parser tolerated. Keep that tolerance: a bad module.prop must not make the
-                    // APK unloadable, not least because a legacy module is selected by
-                    // assets/xposed_init and needs no module.prop at all.
+                    // Keep malformed properties from making the whole APK unloadable.
                     runCatching { zip.getInputStream(entry).use { load(it) } }
                         .onFailure { Log.w(TAG, "Malformed module.prop in $apkPath", it) }
                   }
@@ -318,18 +314,12 @@ object FileSystem {
             exceptionPassthrough =
                 props.getProperty("exceptionMode")?.trim().equals("passthrough", true)
 
-            val hasLegacyFile = zip.getEntry("assets/xposed_init") != null
+            if (targetApi == 100) {
+              Log.w(TAG, "Module $apkPath uses API 100 which is no longer supported.")
+              return ModuleLoad.UnsupportedApi
+            }
+            if (targetApi < 101) return ModuleLoad.Unusable
 
-            // Determine Loading Strategy based on Priority: API 101+ > Legacy > API 100
-            val strategy =
-                when {
-                  targetApi >= 101 -> "MODERN"
-                  hasLegacyFile -> "LEGACY"
-                  targetApi == 100 -> "UNSUPPORTED" // API 100 is dropped
-                  else -> "NONE"
-                }
-
-            // Helper to read the list files
             fun readList(name: String, dest: MutableList<String>) {
               zip.getEntry(name)?.let { entry ->
                 zip.getInputStream(entry).bufferedReader().useLines { lines ->
@@ -341,23 +331,8 @@ object FileSystem {
               }
             }
 
-            when (strategy) {
-              "MODERN" -> {
-                isLegacy = false
-                readList("$metadataPath/java_init.list", moduleClassNames)
-                readList("$metadataPath/native_init.list", moduleLibraryNames)
-              }
-              "LEGACY" -> {
-                isLegacy = true
-                readList("assets/xposed_init", moduleClassNames)
-                readList("assets/native_init", moduleLibraryNames)
-              }
-              "UNSUPPORTED" -> {
-                Log.w(TAG, "Module $apkPath uses API 100 which is no longer supported.")
-                return ModuleLoad.UnsupportedApi
-              }
-              else -> return ModuleLoad.Unusable // No valid init files found
-            }
+            readList("$metadataPath/java_init.list", moduleClassNames)
+            readList("$metadataPath/native_init.list", moduleLibraryNames)
 
             if (moduleClassNames.isEmpty()) return ModuleLoad.Unusable
 
@@ -393,7 +368,6 @@ object FileSystem {
       this.preLoadedDexes = preLoadedDexes
       this.moduleClassNames = moduleClassNames
       this.moduleLibraryNames = moduleLibraryNames
-      this.legacy = isLegacy
       this.exceptionPassthrough = exceptionPassthrough
       this.targetApiVersion = targetApiVersion
       this.autoHotReload = autoHotReload

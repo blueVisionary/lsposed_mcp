@@ -136,7 +136,6 @@ fun RepoDetailsScreen(
         )
     val state by viewModel.state.collectAsState()
     val installedScope by viewModel.installedScope.collectAsState()
-    val installedIsLegacy by viewModel.installedIsLegacy.collectAsState()
     val install by viewModel.installState.collectAsState()
 
     var choosing by remember { mutableStateOf<Release?>(null) }
@@ -312,7 +311,6 @@ fun RepoDetailsScreen(
                             module = module,
                             listState = informationScroll,
                             installedScope = installedScope,
-                            installedIsLegacy = installedIsLegacy,
                             onOpenUrl = onOpenUrl,
                         )
                 }
@@ -775,8 +773,6 @@ private fun InformationTab(
     listState: LazyListState,
     /** What the copy on this device declares, when the catalogue declares nothing. */
     installedScope: List<String>,
-    /** Whether that copy is a legacy module, which decides how to read the catalogue's scope. */
-    installedIsLegacy: Boolean,
     onOpenUrl: (String) -> Unit,
 ) {
     // Hoisted: the rows below are emitted from a LazyListScope, which is not a composable.
@@ -797,17 +793,7 @@ private fun InformationTab(
             // what the installed copy declares in its own APK — accurate for the build actually on
             // this device, and labelled as such so the two are not confused.
             //
-            // The catalogue's list is written in the module's own vocabulary, and a legacy
-            // module's is the reverse of everything else here: its "android" is the system server
-            // and its "system" is the ordinary android package. The installed list beside it has
-            // already been through that swap on its way out of the APK, so without this the same
-            // module can name the same target two different ways in two adjacent lines.
-            val published =
-                module.scope
-                    ?.takeIf { it.isNotEmpty() }
-                    ?.let {
-                        if (installedIsLegacy) swapLegacyFrameworkNames(it) else it
-                    }
+            val published = module.scope?.takeIf { it.isNotEmpty() }
             InfoRow(
                 icon = Icons.Rounded.TrackChanges,
                 label =

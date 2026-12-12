@@ -28,7 +28,6 @@
     <string name="issue_dex2oat_summary">Algumas propriedades do sistema foram removidas ou alteradas. Os módulos podem parar de se aplicar depois que um app for atualizado.</string>
 
     <string name="system_status">Status do sistema</string>
-    <string name="info_api_version">API do Xposed</string>
     <string name="info_framework_version">Framework</string>
     <string name="info_manager_package">Pacote do gerenciador</string>
     <string name="info_dex2oat">Wrapper do dex2oat</string>
@@ -118,7 +117,6 @@
     <string name="modules_filter_active">Ativos</string>
     <string name="modules_filter_inactive">Inativos</string>
     <string name="modules_incompatible">Precisa da API %1$d do libxposed, que este framework não fornece.</string>
-    <string name="modules_incompatible_legacy">Precisa da API %1$d do Xposed, que este framework não fornece.</string>
     <string name="modules_api_behind">Compilado para a API %1$d do libxposed. A API %2$d mudou a interface, então este módulo pode não funcionar totalmente.</string>
     <string name="modules_no_daemon">O Vector não está em execução, então a lista de módulos não está disponível. Abra o status do sistema pelo Início para ver por quê.</string>
 
@@ -203,7 +201,6 @@
     <string name="modules_scope_framework">Dá hook no framework do sistema</string>
     <string name="scope_origin_locked">Fixado pelo módulo</string>
     <string name="scope_origin_chosen">Escolha sua</string>
-    <string name="scope_origin_derived">Sempre no escopo</string>
     <string name="modules_selection_clear">Limpar a seleção</string>
     <plurals name="modules_selected">
         <item quantity="one">%1$d selecionado</item>
@@ -281,7 +278,6 @@
     <string name="update_failed_download">Não foi possível baixar a atualização.</string>
     <string name="update_failed_exit">O instalador falhou (código %1$d).</string>
     <string name="scope_framework_shared">Um único processo compartilhado por todos os usuários: isso afeta o aparelho inteiro</string>
-    <string name="scope_self_hook">Este módulo é carregado no próprio app: é assim que ele informa que está ativo</string>
     <string name="update_no_output">O instalador não produziu nenhuma saída.</string>
     <string name="update_versions">Todas as versões</string>
     <string name="update_installed">Instalada</string>

@@ -9,9 +9,9 @@
 - 分析模块的入口与策略文件使用 `META-INF/runtime/`；定制 Vector 的 daemon 与 Manager 同时支持该兼容路径及第三方现代模块的标准 `META-INF/xposed/`。原版 Vector 不识别分析模块的兼容路径。
 - 定制 Vector 的 arm64、armeabi-v7a、x86、x86_64 Debug `libzygisk.so` 动态导出仅剩 `zygisk_module_entry`；Vector 已自行使用 `RegisterNatives` 注册 Java JNI 方法。真机运行时仍须验证。
 - 导出表收窄不等于清空二进制字符串。当前 Vector Debug so 的字符串扫描仍能找到 `DobbyHook`、`Xposed`、`Vector` 和构建路径；这些属于 Debug 产物的剩余特征，不能把符号检查通过当作完整静态检查通过。
-- 旧版资源兼容层动态生成的 `xposed.dummy.XResourcesSuperClass` 和 `xposed.dummy.XTypedArraySuperClass` 已协调改名为 `dev.runtime.compat.ResourceBase` 和 `dev.runtime.compat.TypedArrayBase`；已同步编译桩、资源类引用及 native Dex 生成器。Debug ZIP 与 Release native 构建通过，尚未经过真机资源兼容回归。
-- 现代模块类加载器中的旧 API 拒绝规则和对应 native JNI 方法已移除；当前 Debug 与 Release native 库均不再包含 `de.robv.android.xposed.`。当前定制版允许第三方模块，不强制 API 102 模块的旧 API 访问限制。旧版桥接类仍存在于框架 Dex；若要完整移除，必须先把现代模块启动从 `XposedInit` 迁出，并评估依赖旧版 API 的 Manager 引导。
-- 定制 Vector 的普通进程模块缓存与系统进程模块查询均已取消包名白名单，按启用状态、用户安装状态和作用域加载模块。Manager 与 daemon 同时识别标准 `META-INF/xposed/` 和兼容路径 `META-INF/runtime/`，同一 APK 优先使用标准路径的整套元数据；传统 `assets/xposed_init` 继续支持。发布前须验证第三方传统、现代及系统作用域模块的实际加载结果。
+- 传统 Xposed API、`assets/xposed_init` 加载、资源兼容层及动态生成资源父类的 native 实现已移除，框架不再生成 `ResourceBase` 或 `TypedArrayBase`。
+- 现代 LSPosed 模块启动已从传统入口迁入 `VectorModuleManager`；Manager 引导所需的反射和 before/after Hook 使用 `VectorHelpers`、`VectorMethodHook` 与现代 Hook API。项目自有 API 查询和判断函数使用 `getModuleApiVersion`、`isModernApi`，通知资源使用 `module_*` 命名；传统混淆映射与 `XSharedPreferences` 日志标签已删除。标准 `io.github.libxposed.api` ABI 保留，传统模块不会加载。
+- 定制 Vector 的普通进程模块缓存与系统进程模块查询按启用状态、用户安装状态和作用域加载现代模块。Manager 与 daemon 识别标准 `META-INF/xposed/` 和兼容路径 `META-INF/runtime/`，同一 APK 优先使用标准路径的整套元数据；传统 `assets/xposed_init` 不再识别。发布前须验证现代及系统作用域模块的实际加载结果。
 - 定制 Vector 的 Debug 和 Release 默认启用运行时 Dex 混淆；安装包里的原始 Dex 仍保留可识别描述符，运行时是否正确改写须在真机确认。Agent 的 root 模块 ID 与持久化目录已统一改名，并在首次启动时迁移旧状态。Vector 安装模块 ID、注入后的映射、ART/native Hook 状态和本机 IPC 仍是可观察面；不能用静态改名声称不可检测。
 - 根模块 id 已由 `zygisk_vector` 改为 `rtvector`（`module.prop`、`cli` 目录探测、`Dex2OatServer` 的 hook 库路径同步改名），dex2oat bind mount 的挂载源不再携带 `zygisk` 字样；LSPlant 生成类/源名的头文件默认值改为 `Vector_`/`Dobby`，产物中不再有 `LSPHooker_` 字面量。子模块内部改动由 `patches/vector/0002-lsplant-neutral-defaults.patch` 经 `upstream.json` 的 `submodule_patches` 应用。
 

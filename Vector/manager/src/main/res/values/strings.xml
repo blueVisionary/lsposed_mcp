@@ -65,7 +65,6 @@
     <!-- System status detail -->
     <string name="system_status">System status</string>
     <string name="info_manager_version">Manager</string>
-    <string name="info_api_version">Xposed API</string>
     <string name="info_api_version_libxposed" translatable="false">libxposed API</string>
     <string name="info_section_build">What is running</string>
     <string name="info_section_health">Whether it is working</string>
@@ -178,7 +177,6 @@
     <string name="modules_update_selected">Update %1$d</string>
     <string name="modules_active_of">%1$d of %2$d active</string>
     <string name="modules_no_match">No module matches that search or filter.</string>
-    <string name="modules_api_scale_legacy" translatable="false">Xposed</string>
     <string name="modules_api_scale_modern" translatable="false">API</string>
     <string name="modules_backup">Back up modules</string>
     <string name="modules_restore">Restore modules</string>
@@ -203,7 +201,6 @@
     <string name="modules_load_unusable">Enabled, but the framework could not load it. It is not running.</string>
     <string name="modules_load_unsupported_api">Enabled, but built for libxposed API 100, which this framework no longer loads.</string>
     <string name="modules_incompatible">Needs libxposed API %1$d, which this framework does not provide.</string>
-    <string name="modules_incompatible_legacy">Needs Xposed API %1$d, which this framework does not provide.</string>
     <string name="modules_api_behind">Built for libxposed API %1$d. API %2$d changed the interface, so this module may not work fully.</string>
     <string name="modules_no_daemon">Vector is not running, so the module list is unavailable. Open system status from Home to see why.</string>
 
@@ -315,7 +312,6 @@
     <string name="modules_scope_framework">Hooks the system framework</string>
     <string name="scope_origin_locked">Fixed by the module</string>
     <string name="scope_origin_chosen">Your choice</string>
-    <string name="scope_origin_derived">Always in scope</string>
     <string name="modules_selection_clear">Clear the selection</string>
     <plurals name="modules_selected">
         <item quantity="one">%1$d selected</item>
@@ -428,7 +424,6 @@
     <string name="update_failed_download">The update could not be downloaded.</string>
     <string name="update_failed_exit">The installer failed (exit %1$d).</string>
     <string name="scope_framework_shared">One process shared by every user, so this affects the whole device</string>
-    <string name="scope_self_hook">This module is loaded into its own app, which is how it reports that it is active</string>
     <string name="update_no_output">The installer produced no output.</string>
     <string name="update_versions">All versions</string>
     <string name="update_installed">Installed</string>

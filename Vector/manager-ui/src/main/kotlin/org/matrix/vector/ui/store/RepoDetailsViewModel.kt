@@ -79,19 +79,11 @@ class RepoDetailsViewModel(
      *
      * The catalogue's `scope` is optional metadata and most authors omit it, so the information
      * panel says "not declared" for the majority of modules. For a module that is *installed*,
-     * though, the authoritative list is in its APK, and the host reads it. Empty — and legacy false
-     * — when there is no host, or nothing installed to inspect.
+     * though, the authoritative list is in its APK, and the host reads it. Empty when there is no
+     * host, or nothing installed to inspect.
      */
     val installedScope: StateFlow<List<String>> =
         host?.installedScope ?: MutableStateFlow<List<String>>(emptyList()).asStateFlow()
-
-    /**
-     * Whether the copy on this device is a legacy module, which decides how to read the
-     * *catalogue's* scope. Host-supplied; false when absent, which is the honest answer rather than
-     * a safe one.
-     */
-    val installedIsLegacy: StateFlow<Boolean> =
-        host?.installedIsLegacy ?: MutableStateFlow(false).asStateFlow()
 
     private val _detail = MutableStateFlow<OnlineModule?>(null)
     private val _fetch = MutableStateFlow(DetailFetch.Loading)

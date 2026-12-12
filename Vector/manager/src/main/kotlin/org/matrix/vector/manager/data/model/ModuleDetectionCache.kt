@@ -104,7 +104,6 @@ class ModuleDetectionCache(private val file: File) {
                             key.versionCode.toString(),
                             key.updatedAt.toString(),
                             if (manifest.isModule) "1" else "0",
-                            if (manifest.isLegacy) "1" else "0",
                             manifest.minApiVersion.toString(),
                             manifest.targetApiVersion.toString(),
                             if (manifest.staticScope) "1" else "0",
@@ -127,16 +126,15 @@ class ModuleDetectionCache(private val file: File) {
             if (!file.isFile) return@runCatching
             file.forEachLine { line ->
                 val f = line.split('\t')
-                if (f.size != 10) return@forEachLine
+                if (f.size != 9) return@forEachLine
                 entries[Key(f[0], f[1].toLong(), f[2].toLong())] =
                     ModuleManifest(
                         isModule = f[3] == "1",
-                        isLegacy = f[4] == "1",
-                        minApiVersion = f[5].toInt(),
-                        targetApiVersion = f[6].toInt(),
-                        staticScope = f[7] == "1",
-                        scope = decode(f[8]).split(SCOPE_SEPARATOR).filter { it.isNotEmpty() },
-                        description = decode(f[9]),
+                        minApiVersion = f[4].toInt(),
+                        targetApiVersion = f[5].toInt(),
+                        staticScope = f[6] == "1",
+                        scope = decode(f[7]).split(SCOPE_SEPARATOR).filter { it.isNotEmpty() },
+                        description = decode(f[8]),
                     )
             }
         }

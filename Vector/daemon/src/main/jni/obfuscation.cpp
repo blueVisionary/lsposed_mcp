@@ -23,9 +23,8 @@ namespace {
 std::once_flag init_flag;
 
 std::map<std::string, std::string> signatures = {
-    {"Lde/robv/android/xposed/", ""},         {"Landroid/app/AndroidApp", ""},
-    {"Landroid/content/res/XRes", ""},        {"Landroid/content/res/XModule", ""},
-    {"Lio/github/libxposed/api/Xposed", ""},  {"Lorg/matrix/vector/core/", ""},
+    {"Landroid/app/AndroidApp", ""},         {"Lorg/matrix/vector/core/", ""},
+    {"Lio/github/libxposed/api/Xposed", ""},
     {"Lorg/matrix/vector/nativebridge/", ""}, {"Lorg/matrix/vector/service/", ""},
 };
 

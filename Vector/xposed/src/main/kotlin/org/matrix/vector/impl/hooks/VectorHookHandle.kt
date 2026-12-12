@@ -88,7 +88,7 @@ internal constructor(
                 if (!isLive) return
                 isLive = false
             }
-            HookBridge.unhookMethod(true, origin, record)
+            HookBridge.unhookMethod(origin, record)
             return
         }
         synchronized(VectorHookRegistry.lockOf(moduleId)) {
@@ -98,7 +98,7 @@ internal constructor(
             isLive = false
             record.id?.let { VectorHookRegistry.releaseId(moduleId, origin, it, this) }
             VectorHookRegistry.forget(moduleId, this)
-            HookBridge.unhookMethod(true, origin, record)
+            HookBridge.unhookMethod(origin, record)
         }
     }
 
@@ -126,7 +126,7 @@ internal constructor(
     internal fun swapLocked(replacement: VectorHookRecord): VectorHookHandle {
         val moduleId = checkNotNull(moduleId)
         if (
-            !HookBridge.replaceCallback(true, origin, record, replacement, replacement.priority)
+            !HookBridge.replaceCallback(origin, record, replacement, replacement.priority)
         ) {
             // The record was not where we left it, and nothing was changed, so whatever hook is
             // installed now stays installed.

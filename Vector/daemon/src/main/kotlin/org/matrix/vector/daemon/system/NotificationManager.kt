@@ -434,10 +434,10 @@ object NotificationManager {
 
     val notif =
         Notification.Builder(context, SCOPE_CHANNEL_ID)
-            .setContentTitle(context.getString(R.string.xposed_module_request_scope_title))
+            .setContentTitle(context.getString(R.string.module_request_scope_title))
             .setContentText(
                 context.getString(
-                    R.string.xposed_module_request_scope_content,
+                    R.string.module_request_scope_content,
                     modulePkg,
                     userName,
                     scopePkgs.joinToString()))
@@ -471,7 +471,7 @@ object NotificationManager {
                 Notification.BigTextStyle()
                     .bigText(
                         context.getString(
-                            R.string.xposed_module_request_scope_content,
+                            R.string.module_request_scope_content,
                             modulePkg,
                             userName,
                             // The whole list, wrapped over as many lines as it takes. Approve
@@ -516,15 +516,15 @@ object NotificationManager {
     val title =
         context.getString(
             if (enabled) {
-              if (systemModule) R.string.xposed_module_updated_notification_title_system
-              else R.string.xposed_module_updated_notification_title
+              if (systemModule) R.string.module_updated_notification_title_system
+              else R.string.module_updated_notification_title
             } else R.string.module_is_not_activated_yet)
 
     val content =
         context.getString(
             if (enabled) {
-              if (systemModule) R.string.xposed_module_updated_notification_content_system
-              else R.string.xposed_module_updated_notification_content
+              if (systemModule) R.string.module_updated_notification_content_system
+              else R.string.module_updated_notification_content
             } else {
               if (moduleUserId == 0) R.string.module_is_not_activated_yet_main_user_detailed
               else R.string.module_is_not_activated_yet_multi_user_detailed

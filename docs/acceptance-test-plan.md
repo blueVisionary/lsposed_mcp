@@ -57,7 +57,7 @@
 | ENV-07 | 探针 App 不可安装，或探针超时 | 输出 `PROBE_INSTALL_FAILED` 或 `RULE_ACK_TIMEOUT` 等准确阶段；模块启用状态、作用域和临时配置均恢复 |
 | ENV-08 | 探针通过后，在目标的隔离进程或不同 SELinux 域中运行规则 | 目标进程单独核对 socket 和 Hook；失败不沿用探针“已验证”结论 |
 | ENV-09 | 分析模块声明固定 `staticScope`，或目标用户没有安装分析模块 | 预检明确拒绝动态作用域或跨用户注入，不报告已就绪 |
-| ENV-10 | 安装任意第三方传统 Xposed 模块，启用并选择测试 App，冷启动后再禁用或移除作用域 | 无须修改框架包名白名单；启用且作用域匹配时出现模块入口日志，禁用或作用域不匹配时不加载 |
+| ENV-10 | 安装仅含 `assets/xposed_init` 或 `xposedminversion` 的传统 Xposed 模块，启用并选择测试 App，冷启动 | Manager 与 daemon 均不识别或加载该模块；目标进程无入口日志和 Hook 命中；现代 LSPosed 模块不受影响 |
 | ENV-11 | 分别安装标准 `META-INF/xposed/`、兼容 `META-INF/runtime/`、同时携带两套不同元数据的现代 API 101/102 模块 | Manager 与 daemon 均识别模块；Java/native 入口、属性和固定作用域来自同一套元数据；双路径时标准路径优先；现有分析模块正常加载 |
 | ENV-12 | 在专用测试设备上启用第三方模块并选择 `system_server`，重启设备 | 系统进程按启用状态和作用域加载第三方模块，不按模块包名过滤；记录入口与 Hook 命中证据 |
 
@@ -100,7 +100,7 @@
 | HOOK-12 | 空规则、仅 Java、仅普通 native 规则冷启动 | 不安装本模块的 RegisterNatives 采集 Hook；native 安装线程仅在等待库加载时存在 |
 | HOOK-13 | 两个任务共享 JNI 采集，先后停止及切换规则版本 | 不重复安装；停止一个不影响另一个；过期、已停用及旧版本事件不转交新规则 |
 | HOOK-14 | native 原函数执行中停止任务，或更新已经安装的 native 规则 | 立即停止修改和采集；保留跳板和在途调用数据，报告 restart_required，确认目标进程退出后才最终停止 |
-| HOOK-15 | 启用任意非 DynaScope 包名的传统模块及标准现代 API 101/102 模块 | 管理器识别，daemon 接纳；只在各自原有作用域/用户范围加载，不扩大目标范围；API 100 继续明确拒绝 |
+| HOOK-15 | 分别启用传统 Xposed 模块和非 DynaScope 包名的标准现代 API 101/102 模块 | 传统模块被 Manager 与 daemon 拒绝；现代模块被识别并只在各自原有作用域/用户范围加载，不扩大目标范围；API 100 继续明确拒绝 |
 | HOOK-16 | 模拟采集 Hook 接口延迟或安装失败 | 显示 pending_init 或具体失败原因，不伪报 installed；等待结束或失败不会阻止目标正常 JNI 注册 |
 
 ## 连接、租约与恢复案例

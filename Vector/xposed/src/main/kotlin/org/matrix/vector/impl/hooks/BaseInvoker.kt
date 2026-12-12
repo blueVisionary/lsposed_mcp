@@ -7,7 +7,6 @@ import java.lang.reflect.Executable
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
-import org.matrix.vector.impl.di.VectorBootstrap
 import org.matrix.vector.nativebridge.HookBridge
 import org.matrix.vector.util.Utils
 
@@ -85,13 +84,12 @@ internal abstract class BaseInvoker<T : Invoker<T, U>, U : Executable>(
                         // that obtains an invoker for a method it has not hooked.
                         ?: return dispatch(receiver, actualArgs)
 
-                @Suppress("UNCHECKED_CAST")
-                val allModernHooks = snapshots[0] as Array<VectorHookRecord>
-                val legacyHooks = snapshots[1]
-
                 // Filter hooks to respect the maxPriority requested by the module
                 val filteredHooks =
-                    allModernHooks.filter { it.priority <= currentType.maxPriority }.toTypedArray()
+                    snapshots
+                        .filterIsInstance<VectorHookRecord>()
+                        .filter { it.priority <= currentType.maxPriority }
+                        .toTypedArray()
 
                 // Chain#proceed is documented to throw whatever the original executable threw, so
                 // the reflective wrapper comes off here rather than at the public boundary.
@@ -103,19 +101,10 @@ internal abstract class BaseInvoker<T : Invoker<T, U>, U : Executable>(
                     }
                 }
 
-                val terminal: (Any?, Array<Any?>) -> Any? = { tObj, tArgs ->
-                    val delegate = VectorBootstrap.delegate
-                    if (legacyHooks.isNotEmpty() && delegate != null) {
-                        delegate.processLegacyHook(executable, tObj, tArgs, legacyHooks) {
-                            runOriginal(tObj, tArgs)
-                        }
-                    } else {
+                val chain =
+                    VectorChain(executable, receiver, actualArgs, filteredHooks, 0) { tObj, tArgs ->
                         runOriginal(tObj, tArgs)
                     }
-                }
-
-                val chain =
-                    VectorChain(executable, receiver, actualArgs, filteredHooks, 0, terminal)
                 try {
                     chain.proceed()
                 } catch (t: Throwable) {

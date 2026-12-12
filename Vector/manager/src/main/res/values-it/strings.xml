@@ -28,7 +28,6 @@
     <string name="issue_dex2oat_summary">Alcune proprietà di sistema sono state rimosse o cambiate. I moduli potrebbero smettere di applicarsi dopo l\'aggiornamento di un\'app.</string>
 
     <string name="system_status">Stato del sistema</string>
-    <string name="info_api_version">API Xposed</string>
     <string name="info_framework_version">Framework</string>
     <string name="info_manager_package">Pacchetto del gestore</string>
     <string name="info_dex2oat">Wrapper dex2oat</string>
@@ -118,7 +117,6 @@
     <string name="modules_filter_active">Attivi</string>
     <string name="modules_filter_inactive">Inattivi</string>
     <string name="modules_incompatible">Richiede l’API libxposed %1$d, che questo framework non fornisce.</string>
-    <string name="modules_incompatible_legacy">Richiede l\'API Xposed %1$d, che questo framework non fornisce.</string>
     <string name="modules_api_behind">Compilato per l’API libxposed %1$d. L’API %2$d ha cambiato l’interfaccia, quindi questo modulo potrebbe non funzionare del tutto.</string>
     <string name="modules_no_daemon">Vector non è in esecuzione, quindi l\'elenco dei moduli non è disponibile. Apri lo stato del sistema dalla Home per vedere perché.</string>
 
@@ -203,7 +201,6 @@
     <string name="modules_scope_framework">Aggancia il framework di sistema</string>
     <string name="scope_origin_locked">Fissata dal modulo</string>
     <string name="scope_origin_chosen">Scelta tua</string>
-    <string name="scope_origin_derived">Sempre nell\'ambito</string>
     <string name="modules_selection_clear">Annulla la selezione</string>
     <plurals name="modules_selected">
         <item quantity="one">%1$d selezionato</item>
@@ -281,7 +278,6 @@
     <string name="update_failed_download">Non è stato possibile scaricare l\'aggiornamento.</string>
     <string name="update_failed_exit">Il programma di installazione è fallito (codice %1$d).</string>
     <string name="scope_framework_shared">Un solo processo condiviso da tutti gli utenti: riguarda l\'intero dispositivo</string>
-    <string name="scope_self_hook">Questo modulo viene caricato nella sua stessa app: è così che segnala di essere attivo</string>
     <string name="update_no_output">Il programma di installazione non ha prodotto output.</string>
     <string name="update_versions">Tutte le versioni</string>
     <string name="update_installed">Installata</string>

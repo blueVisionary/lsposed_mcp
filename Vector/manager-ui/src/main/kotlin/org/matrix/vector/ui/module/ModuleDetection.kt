@@ -9,18 +9,15 @@ import java.util.zip.ZipFile
 /**
  * Everything the manager can learn about a package by looking at it.
  *
- * There are two generations of Xposed module and both have to be recognised. A legacy module
- * announces itself with `xposedminversion` manifest meta-data; a module written against API 100 or
- * later carries no such meta-data, only marker files inside its APK, so a manifest test alone
- * leaves the modern half of the module list empty.
+ * Only modern LSPosed modules are recognised. Their entry point and properties are read from the
+ * standard metadata directory in the APK.
  *
  * The whole inspection is one pass over the APK. Opening the zip is the expensive part, so the API
  * versions, the scope and the description are all read while it is open rather than in a pass each.
  */
 data class ModuleManifest(
     val isModule: Boolean = false,
-    val isLegacy: Boolean = false,
-    /** The Xposed API the module needs, or 0 when it does not say. */
+    /** The LSPosed API the module needs, or 0 when it does not say. */
     val minApiVersion: Int = 0,
     val targetApiVersion: Int = 0,
     /** Packages the module asks to hook. */
@@ -52,10 +49,6 @@ object ModuleDetection {
 
     private const val TAG = "ModuleDetection"
 
-    private const val LEGACY_MIN_VERSION = "xposedminversion"
-    private const val LEGACY_SCOPE = "xposedscope"
-    private const val LEGACY_DESCRIPTION = "xposeddescription"
-
     /**
      * Reads a package's module metadata, opening each APK at most once.
      *
@@ -63,8 +56,6 @@ object ModuleDetection {
      * caller can filter and inspect in a single step.
      */
     fun inspect(info: ApplicationInfo, packageManager: PackageManager): ModuleManifest {
-        val legacy = info.metaData?.containsKey(LEGACY_MIN_VERSION) == true
-
         val apks = buildList {
             info.splitSourceDirs?.let { addAll(it) }
             info.sourceDir?.let { add(it) }
@@ -134,7 +125,6 @@ object ModuleDetection {
 
                             ModuleManifest(
                                 isModule = true,
-                                isLegacy = false,
                                 minApiVersion = minApi,
                                 targetApiVersion = targetApi,
                                 scope = scope,
@@ -156,102 +146,8 @@ object ModuleDetection {
             if (modern != null) return modern
         }
 
-        if (!legacy) return ModuleManifest(isModule = false)
-
-        return ModuleManifest(
-            isModule = true,
-            isLegacy = true,
-            minApiVersion = legacyMinApiVersion(info),
-            scope = legacyScope(info, packageManager),
-            staticScope = false,
-            description = legacyDescription(info, packageManager),
-        )
+        return ModuleManifest(isModule = false)
     }
-
-    /**
-     * A legacy module's description lives in `xposeddescription`, not `android:description`.
-     *
-     * Legacy modules do not set the manifest attribute at all, so reading it for both generations
-     * leaves every legacy row blank. The meta-data value is either a literal string or a
-     * string-resource id.
-     */
-    private fun legacyDescription(info: ApplicationInfo, packageManager: PackageManager): String {
-        // `Bundle.get` is deprecated in favour of the type-specific getters, which is exactly what
-        // this read cannot use: the value's type is the module author's choice and is not known
-        // until it has been read. Asking for the wrong one costs a logged warning and a stack trace
-        // out of Bundle for every module that picked the other kind, so the untyped read stays.
-        @Suppress("DEPRECATION") val raw = info.metaData?.get(LEGACY_DESCRIPTION) ?: return ""
-        return when (raw) {
-            is String -> raw.trim()
-            is Int ->
-                runCatching {
-                        if (raw == 0) ""
-                        else packageManager.getResourcesForApplication(info).getString(raw).trim()
-                    }
-                    .getOrDefault("")
-            else -> ""
-        }
-    }
-
-    /** The `xposedminversion` a legacy module asks for, or 0 when it does not say. */
-    private fun legacyMinApiVersion(info: ApplicationInfo): Int {
-        val meta = info.metaData ?: return 0
-        // Sometimes an int, sometimes a string like "93 (for Android 9)", so leading digits win.
-        meta.getInt(LEGACY_MIN_VERSION, -1).let { if (it >= 0) return it }
-        val text = meta.getString(LEGACY_MIN_VERSION) ?: return 0
-        return text.trim().takeWhile { it.isDigit() }.toIntOrNull() ?: 0
-    }
-
-    /**
-     * A legacy module's `xposedscope`: either a string-array resource id or a `;`-separated list.
-     */
-    private fun legacyScope(info: ApplicationInfo, packageManager: PackageManager): List<String> {
-        val meta = info.metaData ?: return emptyList()
-        val raw =
-            runCatching {
-                    val resourceId = meta.getInt(LEGACY_SCOPE, 0)
-                    if (resourceId != 0) {
-                        packageManager
-                            .getResourcesForApplication(info)
-                            .getStringArray(resourceId)
-                            .toList()
-                    } else {
-                        meta.getString(LEGACY_SCOPE)?.split(';')?.map { it.trim() }
-                    }
-                }
-                .onFailure { e ->
-                    Log.w(TAG, "modules: ${info.packageName} legacy xposedscope unreadable", e)
-                }
-                .getOrNull()
-                ?.filter { it.isNotEmpty() } ?: return emptyList()
-
-        return swapLegacyFrameworkNames(raw)
-    }
-
-    /**
-     * A legacy module's declared scope, spelled the way everything else here spells it.
-     *
-     * Legacy modules name the system server the other way round: their "android" is the daemon's
-     * "system", and their "system" is the ordinary "android" package. XposedBridge reported
-     * `packageName` as "system" for the system dialogues so that a module testing for "android"
-     * found system_server alone, and the scope vocabulary grew up around that; LSPosed later made
-     * "system" the system server and left "android" as the real package, which is what every
-     * modern module and the whole of the daemon mean by the two words today. The convention is
-     * universal among legacy modules, so the swap is unconditional for them.
-     *
-     * Not private, and not applied at the point of reading alone: the store shows a module's
-     * declared scope from the catalogue rather than from the APK, and that list is written in the
-     * module's own vocabulary too — so it has to pass through here before it is put on screen
-     * beside a list that already has.
-     */
-    fun swapLegacyFrameworkNames(scope: List<String>): List<String> =
-        scope.map {
-            when (it) {
-                "android" -> "system"
-                "system" -> "android"
-                else -> it
-            }
-        }
 
     private fun String?.toIntOrZero(): Int =
         this?.trim()?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0

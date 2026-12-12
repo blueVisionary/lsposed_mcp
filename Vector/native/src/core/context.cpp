@@ -99,7 +99,6 @@ void Context::InitHooks(JNIEnv *env) {
     // -------------------------------------------------------------------------
     // JNI Bridge Registration
     // -------------------------------------------------------------------------
-    jni::RegisterResourcesHook(env);
     jni::RegisterHookBridge(env);
     jni::RegisterNativeApiBridge(env);
 }

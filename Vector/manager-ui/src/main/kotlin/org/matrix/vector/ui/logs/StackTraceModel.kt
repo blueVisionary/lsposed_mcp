@@ -55,17 +55,9 @@ data class CrashFrame(
 /**
  * The packages this project ships, by prefix.
  *
- * Used only to decide emphasis, so being wrong costs a frame its highlight and nothing else. The
- * legacy Xposed prefixes are here because a module's crash goes through them and a reader chasing
- * one wants those frames to stand out for the same reason they want ours to.
+ * Used only to decide emphasis, so being wrong costs a frame its highlight and nothing else.
  */
-private val OUR_PACKAGES =
-    listOf(
-        "org.matrix.vector",
-        "org.lsposed",
-        "de.robv.android.xposed",
-        "io.github.libxposed",
-    )
+private val OUR_PACKAGES = listOf("org.matrix.vector", "org.lsposed", "io.github.libxposed")
 
 private val FRAME = Regex("""^\s*at (.+?)(?:\(([^)]*)\))?$""")
 private val ELIDED = Regex("""^\s*\.\.\. (\d+) more$""")
@@ -118,7 +110,7 @@ fun parseStackTrace(lines: List<String>): List<CrashSection> {
         when {
             frame != null -> {
                 // A frame may arrive before any header, and does whenever the text handed here is
-                // only the *continuation* of a log entry: `XposedBridge.log(Throwable)` writes the
+                // only the *continuation* of a log entry: Vector throwable logging writes the
                 // whole trace as one message, so the header lands on the entry's own line and the
                 // frames land under it. Such a trace opens an untyped section.
                 open = true

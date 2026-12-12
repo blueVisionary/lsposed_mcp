@@ -20,9 +20,6 @@ interface StoreInstallHost {
     /** Device-side scope of the installed copy, for the Information tab (empty when unknown). */
     val installedScope: StateFlow<List<String>>
 
-    /** Whether the installed copy is a legacy-framework module (its scope names are swapped). */
-    val installedIsLegacy: StateFlow<Boolean>
-
     /** Download and install [asset], recording it against [releaseVersion]. */
     fun install(asset: ReleaseAsset, releaseVersion: RepoVersion?)
 

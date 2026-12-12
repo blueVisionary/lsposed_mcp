@@ -186,7 +186,7 @@ object ManagerService : IManagerService.Stub() {
   private fun fixWebViewPermissions(file: File, targetUid: Int) {
     if (!file.exists()) return
 
-    // Set the SELinux label that allows apps to read/write shared xposed data
+    // Set the SELinux label that allows apps to read/write shared module data
     SELinux.setFileContext(file.absolutePath, "u:object_r:xposed_file:s0")
 
     // Change ownership to the target UID (e.g., 2000)
@@ -229,7 +229,7 @@ object ManagerService : IManagerService.Stub() {
 
   override fun getProtocolVersion() = IManagerService.PROTOCOL_VERSION
 
-  override fun getLibxposedApiVersion() = IXposedService.LIB_API
+  override fun getModuleApiVersion() = IXposedService.LIB_API
 
   override fun getFrameworkVersionCode() = BuildConfig.VERSION_CODE
 

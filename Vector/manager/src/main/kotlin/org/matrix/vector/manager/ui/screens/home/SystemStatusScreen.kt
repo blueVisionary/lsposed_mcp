@@ -67,7 +67,6 @@ import org.matrix.vector.manager.R
 import org.matrix.vector.ui.R as UiR
 import org.matrix.vector.manager.data.log.CrashRecorder
 import org.matrix.vector.manager.data.model.ManagerCopy
-import org.matrix.vector.manager.data.model.RuntimeApi
 import org.matrix.vector.manager.data.log.CrashReport
 import org.matrix.vector.manager.data.model.buildStamp
 import org.matrix.vector.manager.data.repository.ManagerInstallStep
@@ -771,15 +770,8 @@ private fun buildSections(
                     "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     BuildConfig.VERSION_HASH,
                 ),
-                // Named by which scale the number is on. The two share a field and nothing else: 93
-                // is a legacy Xposed API, 101 is a libxposed one, and calling both "Xposed API" is
-                // how a reader ends up comparing versions that were never comparable.
                 InfoItem(
-                    str(
-                        if (status.apiVersion?.let { RuntimeApi.isLibxposed(it) } == true)
-                            R.string.info_api_version_libxposed
-                        else R.string.info_api_version
-                    ),
+                    str(R.string.info_api_version_libxposed),
                     status.apiVersion?.toString() ?: unknown,
                 ),
                 InfoItem(str(R.string.info_manager_package), context.packageName),

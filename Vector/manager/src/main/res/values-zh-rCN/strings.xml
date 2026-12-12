@@ -28,7 +28,6 @@
     <string name="issue_dex2oat_summary">部分系统属性被移除或修改。应用更新后，模块可能不再生效。</string>
 
     <string name="system_status">系统状态</string>
-    <string name="info_api_version">Xposed API</string>
     <string name="info_framework_version">框架</string>
     <string name="info_manager_package">管理器包名</string>
     <string name="info_dex2oat">Dex 优化器包装</string>
@@ -113,7 +112,6 @@
     <string name="modules_filter_active">已启用</string>
     <string name="modules_filter_inactive">未启用</string>
     <string name="modules_incompatible">需要 libxposed API %1$d，此框架未提供。</string>
-    <string name="modules_incompatible_legacy">需要 Xposed API %1$d，本框架未提供该版本。</string>
     <string name="modules_api_behind">针对 libxposed API %1$d 构建。API %2$d 更改了接口，此模块可能无法完全工作。</string>
     <string name="modules_no_daemon">Vector 未运行，因此无法列出模块。请从主页打开系统状态查看原因。</string>
 
@@ -197,7 +195,6 @@
     <string name="modules_scope_framework">挂钩系统框架</string>
     <string name="scope_origin_locked">由模块固定</string>
     <string name="scope_origin_chosen">你的选择</string>
-    <string name="scope_origin_derived">始终在作用域内</string>
     <string name="modules_selection_clear">取消选择</string>
     <plurals name="modules_selected">
         <item quantity="other">已选 %1$d 个</item>
@@ -272,7 +269,6 @@
     <string name="update_failed_download">无法下载此更新。</string>
     <string name="update_failed_exit">安装程序失败（退出码 %1$d）。</string>
     <string name="scope_framework_shared">所有用户共用的同一个进程，因此这会影响整台设备</string>
-    <string name="scope_self_hook">此模块会被加载到自己的应用中，它正是以此报告自己已生效</string>
     <string name="update_no_output">安装程序没有任何输出。</string>
     <string name="update_versions">全部版本</string>
     <string name="update_installed">当前已装</string>

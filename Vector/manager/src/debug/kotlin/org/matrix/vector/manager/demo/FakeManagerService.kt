@@ -85,9 +85,9 @@ class FakeManagerService(
 
     override fun getDex2OatWrapperState(): Int = scenario.dex2OatWrapperState
 
-    override fun getLibxposedApiVersion(): Int =
-        scenario.libxposedApiVersion.takeIf { it != DemoScenario.PASS_THROUGH }
-            ?: real?.libxposedApiVersion
+    override fun getModuleApiVersion(): Int =
+        scenario.moduleApiVersion.takeIf { it != DemoScenario.PASS_THROUGH }
+            ?: real?.moduleApiVersion
             ?: 0
 
     override fun getFrameworkVersionCode(): Long =

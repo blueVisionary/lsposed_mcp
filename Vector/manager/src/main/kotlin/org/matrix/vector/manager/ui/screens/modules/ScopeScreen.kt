@@ -449,10 +449,8 @@ fun ScopeScreen(
                         // that and made the declared scope all or nothing: a module naming three
                         // apps could be given all three from the selection menu or none, and one
                         // of them never, with no way to drop one afterwards either.
-                        enabled = !app.isImplicitInScope,
                         origin =
                             when {
-                                app.isImplicitInScope -> ScopeOrigin.Derived
                                 state.recommended.staticScope && app.isRecommended ->
                                     ScopeOrigin.Locked
                                 app.isRecommended -> ScopeOrigin.Requested
@@ -464,7 +462,6 @@ fun ScopeScreen(
                         // phone it is a sentence about a distinction that does not exist.
                         note =
                             when {
-                                app.isImplicitInScope -> R.string.scope_self_hook
                                 app.packageName == SYSTEM_FRAMEWORK_PACKAGE &&
                                     state.multipleUsers -> R.string.scope_framework_shared
                                 else -> null
@@ -896,13 +893,6 @@ private enum class ScopeOrigin {
     Requested,
     /** Nothing asked for it; it is in the scope because someone ticked it. */
     Chosen,
-    /**
-     * The framework put it there, and no row in the scope table records it.
-     *
-     * A legacy module's own app: the daemon derives that target every time it rebuilds its
-     * configuration, so the tick is neither the user's nor the module's to give.
-     */
-    Derived,
 }
 
 @Composable
@@ -919,10 +909,6 @@ private fun ScopeOrigin.color(): Color =
         ScopeOrigin.Locked,
         ScopeOrigin.Requested -> MaterialTheme.colorScheme.primary
         ScopeOrigin.Chosen -> Color.Transparent
-        // The one ring that does mean "not yours": a derived row is the only row on this screen
-        // that refuses a tap, because nothing here writes it and nothing here can take it away. The
-        // disabled-ish outline says so before the caption below it does.
-        ScopeOrigin.Derived -> MaterialTheme.colorScheme.outline
     }
 
 private fun ScopeOrigin.labelRes(): Int =
@@ -930,21 +916,13 @@ private fun ScopeOrigin.labelRes(): Int =
         ScopeOrigin.Locked -> R.string.scope_origin_locked
         ScopeOrigin.Requested -> R.string.scope_recommended
         ScopeOrigin.Chosen -> R.string.scope_origin_chosen
-        ScopeOrigin.Derived -> R.string.scope_origin_derived
     }
 
 @Composable
 private fun AppRow(
     app: AppInfo,
-    enabled: Boolean,
     origin: ScopeOrigin,
-    /**
-     * A sentence under the package name, for a row whose behaviour a label cannot carry.
-     *
-     * One slot rather than one flag per case: the two rows that have something to explain — the
-     * framework, and a legacy module's own app — are never the same row, and a boolean apiece
-     * would grow with every one that follows.
-     */
+    /** Extra context for a row whose behaviour a label cannot carry. */
     note: Int?,
     onToggle: (Boolean) -> Unit,
     onAction: (PackageActionResult) -> Unit,
@@ -956,7 +934,7 @@ private fun AppRow(
     ListItem(
         modifier =
             Modifier.contextClickable(
-                    onClick = { if (enabled) onToggle(!app.isSelectedInScope) },
+                    onClick = { onToggle(!app.isSelectedInScope) },
                     onLongClick = {
                         // The long press is where re-optimize lives, and re-optimize is the fix
                         // for a hook that silently never fires because ART inlined its target.
@@ -991,9 +969,7 @@ private fun AppRow(
                         color = ring,
                     )
                 }
-                // Why this row does not behave like the rest: the framework is one process shared
-                // by every user, and a legacy module's own app is in the scope without anyone
-                // having put it there. Both are things a checkbox cannot say.
+                // The framework is one process shared by every user.
                 if (note != null) {
                     Text(
                         text = stringResource(note),

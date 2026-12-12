@@ -22,8 +22,7 @@ namespace {
  * @struct HookItem
  * @brief Holds all state associated with a single hooked method.
  *
- * This includes lists of all registered callback functions
- * (both modern and legacy), sorted by priority.
+ * This includes the registered LSPosed callbacks, sorted by priority.
  *
  * It also manages a thread-safe "backup" object,
  * which is a handle to the original, un-hooked method.
@@ -31,8 +30,7 @@ namespace {
 struct HookItem {
     // Callbacks are stored in multimaps, keyed by priority.
     // std::greater<> ensures that higher priority numbers are processed first.
-    std::multimap<jint, jobject, std::greater<>> legacy_callbacks;
-    std::multimap<jint, jobject, std::greater<>> modern_callbacks;
+    std::multimap<jint, jobject, std::greater<>> callbacks;
 
 private:
     // The backup is an atomic jobject.
@@ -304,16 +302,14 @@ void StoreWidened(JNIEnv *env, const PrimitiveWrapper &from, char to, jobject va
 namespace vector::native::jni {
 /**
  * @brief JNI method to install a hook on a given method or constructor.
- * @param useModernApi Distinguishes between the legacy and modern callback
- * types.
  * @param hookMethod The java.lang.reflect.Executable to be hooked.
  * @param hooker The Java class that acts as the hook trampoline.
  * @param priority The priority of this callback.
  * @param callback The Java callback object.
  * @return JNI_TRUE on success, JNI_FALSE on failure.
  */
-VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, hookMethod, jboolean useModernApi,
-                         jobject hookMethod, jclass hooker, jint priority, jobject callback) {
+VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, hookMethod, jobject hookMethod, jclass hooker,
+                         jint priority, jobject callback) {
     bool newHook = false;
 
 #ifndef NDEBUG
@@ -370,20 +366,15 @@ VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, hookMethod, jboolean useModernApi
     // ensuring thread-safe modification of the callback lists.
     lsplant::JNIMonitor monitor(env, backup);
 
-    // Store a global reference to the callback object itself.
-    if (useModernApi) {
-        hook_item->modern_callbacks.emplace(priority, env->NewGlobalRef(callback));
-    } else {
-        hook_item->legacy_callbacks.emplace(priority, env->NewGlobalRef(callback));
-    }
+    hook_item->callbacks.emplace(priority, env->NewGlobalRef(callback));
     return JNI_TRUE;
 }
 
 /**
  * @brief JNI method to remove a previously installed hook callback.
  */
-VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, unhookMethod, jboolean useModernApi,
-                         jobject hookMethod, jobject callback) {
+VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, unhookMethod, jobject hookMethod,
+                         jobject callback) {
     auto target = env->FromReflectedMethod(hookMethod);
     HookItem *hook_item = nullptr;
     // Find the HookItem for the target method.
@@ -397,14 +388,11 @@ VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, unhookMethod, jboolean useModernA
     // Lock to safely modify the callback list.
     lsplant::JNIMonitor monitor(env, backup);
 
-    // Select the correct multimap
-    auto &callbacks = useModernApi ? hook_item->modern_callbacks : hook_item->legacy_callbacks;
-
     // Find the callback by comparing the jobject directly.
-    for (auto i = callbacks.begin(); i != callbacks.end(); ++i) {
+    for (auto i = hook_item->callbacks.begin(); i != hook_item->callbacks.end(); ++i) {
         if (env->IsSameObject(i->second, callback)) {
             env->DeleteGlobalRef(i->second);  // Clean up the global reference.
-            callbacks.erase(i);
+            hook_item->callbacks.erase(i);
             return JNI_TRUE;
         }
     }
@@ -430,9 +418,8 @@ VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, unhookMethod, jboolean useModernA
  *
  * @return JNI_TRUE when oldCallback was found and replaced.
  */
-VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, replaceCallback, jboolean useModernApi,
-                         jobject hookMethod, jobject oldCallback, jobject newCallback,
-                         jint newPriority) {
+VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, replaceCallback, jobject hookMethod,
+                         jobject oldCallback, jobject newCallback, jint newPriority) {
     auto target = env->FromReflectedMethod(hookMethod);
     HookItem *hook_item = nullptr;
     hooked_methods.if_contains(target,
@@ -444,7 +431,7 @@ VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, replaceCallback, jboolean useMode
 
     lsplant::JNIMonitor monitor(env, backup);
 
-    auto &callbacks = useModernApi ? hook_item->modern_callbacks : hook_item->legacy_callbacks;
+    auto &callbacks = hook_item->callbacks;
 
     for (auto i = callbacks.begin(); i != callbacks.end(); ++i) {
         if (!env->IsSameObject(i->second, oldCallback)) continue;
@@ -536,7 +523,7 @@ VECTOR_DEF_NATIVE_METHOD(jobject, HookBridge, allocateObject, jclass cls) {
 /**
  * @brief Runs an executable's own body: the one dispatch primitive behind every invoker.
  *
- * The invoker family and the legacy bridge both land here, and everything they need to differ on is
+ * The invoker family lands here, and everything each dispatch mode needs to differ on is
  * a parameter. `is_static` and `non_virtual` pick the JNI call form, `declaring_class` is the class
  * to dispatch against - the superclass, for a newInstanceSpecial - and `parameter_types` is what an
  * argument has to match, which the shorty cannot say because every reference type is 'L'.
@@ -868,13 +855,7 @@ VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, makeFieldWritable, jobject field,
     return JNI_FALSE;
 }
 
-/**
- * @brief Creates a snapshot of all registered callbacks for a given method.
- * This is useful for debugging and introspection from the Java side.
-
- * @return An Object[2][] array where index 0 contains modern callbacks and
- *         index 1 contains legacy callbacks.
- */
+/** Copies the currently registered callbacks into a type-safe Java array. */
 VECTOR_DEF_NATIVE_METHOD(jobjectArray, HookBridge, callbackSnapshot, jclass callback_class,
                          jobject method) {
     auto target = env->FromReflectedMethod(method);
@@ -886,40 +867,14 @@ VECTOR_DEF_NATIVE_METHOD(jobjectArray, HookBridge, callbackSnapshot, jclass call
     jobject backup = hook_item->GetBackup();
     if (!backup) return nullptr;
 
-    // Lock to ensure a consistent snapshot of the callback lists.
     lsplant::JNIMonitor monitor(env, backup);
-
-    // Get the generic Object class
-    jclass obj_class = env->FindClass("java/lang/Object");
-
-    // Construct the result array Object[2][]
-    // Use an existing array to reliably get the Class for Object[]
-    jobjectArray dummy_array = env->NewObjectArray(0, obj_class, nullptr);
-    jclass obj_array_class = env->GetObjectClass(dummy_array);
-    jobjectArray res = env->NewObjectArray(2, obj_array_class, nullptr);
-
-    // Create modern and legacy arrays
-    // Use 'callback_class' (VectorHookRecord) for the modern array for strict type safety
-    jobjectArray modern =
-        env->NewObjectArray((jsize)hook_item->modern_callbacks.size(), callback_class, nullptr);
-    jobjectArray legacy =
-        env->NewObjectArray((jsize)hook_item->legacy_callbacks.size(), obj_class, nullptr);
-
+    jobjectArray result =
+        env->NewObjectArray((jsize)hook_item->callbacks.size(), callback_class, nullptr);
     jsize i = 0;
-    for (const auto &callback_pair : hook_item->modern_callbacks) {
-        env->SetObjectArrayElement(modern, i++, callback_pair.second);
+    for (const auto &callback_pair : hook_item->callbacks) {
+        env->SetObjectArrayElement(result, i++, callback_pair.second);
     }
-
-    i = 0;
-    for (const auto &callback_pair : hook_item->legacy_callbacks) {
-        env->SetObjectArrayElement(legacy, i++, callback_pair.second);
-    }
-
-    env->SetObjectArrayElement(res, 0, modern);
-    env->SetObjectArrayElement(res, 1, legacy);
-    env->DeleteLocalRef(modern);
-    env->DeleteLocalRef(legacy);
-    return res;
+    return result;
 }
 
 static bool IsMapped(uintptr_t addr, size_t len) {
@@ -1030,12 +985,12 @@ VECTOR_DEF_NATIVE_METHOD(jobject, HookBridge, findStaticInitializer, jclass targ
 // Array of native method descriptors for JNI registration.
 static JNINativeMethod gMethods[] = {
     VECTOR_NATIVE_METHOD(HookBridge, hookMethod,
-                         "(ZLjava/lang/reflect/Executable;Ljava/lang/Class;ILjava/"
+                         "(Ljava/lang/reflect/Executable;Ljava/lang/Class;ILjava/"
                          "lang/Object;)Z"),
     VECTOR_NATIVE_METHOD(HookBridge, unhookMethod,
-                         "(ZLjava/lang/reflect/Executable;Ljava/lang/Object;)Z"),
+                         "(Ljava/lang/reflect/Executable;Ljava/lang/Object;)Z"),
     VECTOR_NATIVE_METHOD(HookBridge, replaceCallback,
-                         "(ZLjava/lang/reflect/Executable;Ljava/lang/Object;Ljava/"
+                         "(Ljava/lang/reflect/Executable;Ljava/lang/Object;Ljava/"
                          "lang/Object;I)Z"),
     VECTOR_NATIVE_METHOD(HookBridge, deoptimizeMethod, "(Ljava/lang/reflect/Executable;)Z"),
     VECTOR_NATIVE_METHOD(HookBridge, invokeOriginalMethod,
@@ -1050,7 +1005,7 @@ static JNINativeMethod gMethods[] = {
     VECTOR_NATIVE_METHOD(HookBridge, makeFieldWritable, "(Ljava/lang/reflect/Field;I)Z"),
     VECTOR_NATIVE_METHOD(HookBridge, callbackSnapshot,
                          "(Ljava/lang/Class;Ljava/lang/reflect/"
-                         "Executable;)[[Ljava/lang/Object;"),
+                         "Executable;)[Ljava/lang/Object;"),
     VECTOR_NATIVE_METHOD(HookBridge, findStaticInitializer,
                          "(Ljava/lang/Class;[JJ)Ljava/lang/reflect/Executable;"),
 };

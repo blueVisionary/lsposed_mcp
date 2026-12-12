@@ -25,7 +25,6 @@ include(
     ":external:apache",
     ":hiddenapi:stubs",
     ":hiddenapi:bridge",
-    ":legacy",
     ":manager",
     ":manager-ui",
     ":services:manager-service",

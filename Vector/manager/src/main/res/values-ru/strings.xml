@@ -24,7 +24,6 @@
     <string name="issue_dex2oat_title">Обёртка оптимизатора dex недоступна</string>
     <string name="issue_dex2oat_summary">Некоторые системные свойства удалены или изменены. После обновления приложения модули могут перестать применяться.</string>
     <string name="system_status">Состояние системы</string>
-    <string name="info_api_version">Xposed API</string>
     <string name="info_framework_version">Фреймворк</string>
     <string name="info_manager_package">Пакет менеджера</string>
     <string name="info_dex2oat">Обёртка оптимизатора dex</string>
@@ -119,7 +118,6 @@
     <string name="modules_filter_active">Включённые</string>
     <string name="modules_filter_inactive">Выключенные</string>
     <string name="modules_incompatible">Требуется libxposed API %1$d, которого этот фреймворк не предоставляет.</string>
-    <string name="modules_incompatible_legacy">Требуется Xposed API %1$d, которого этот фреймворк не предоставляет.</string>
     <string name="modules_api_behind">Собран под libxposed API %1$d. В API %2$d интерфейс изменился, поэтому модуль может работать не полностью.</string>
     <string name="modules_no_daemon">Vector не запущен, поэтому список модулей недоступен. Откройте состояние системы с главного экрана, чтобы узнать причину.</string>
     <string name="web_open_external">Открыть в браузере</string>
@@ -199,7 +197,6 @@
     <string name="modules_scope_framework">Перехватывает системный фреймворк</string>
     <string name="scope_origin_locked">Задано модулем</string>
     <string name="scope_origin_chosen">Ваш выбор</string>
-    <string name="scope_origin_derived">Всегда в области действия</string>
     <string name="modules_selection_clear">Снять выделение</string>
     <plurals name="modules_selected">
         <item quantity="one">Выбран %1$d</item>
@@ -284,7 +281,6 @@
     <string name="update_failed_download">Не удалось загрузить обновление.</string>
     <string name="update_failed_exit">Установщик завершился с ошибкой (код %1$d).</string>
     <string name="scope_framework_shared">Один процесс на всех пользователей — это затрагивает всё устройство</string>
-    <string name="scope_self_hook">Модуль загружается в собственное приложение — так он и сообщает, что активен</string>
     <string name="update_no_output">Установщик ничего не вывел.</string>
     <string name="update_versions">Все версии</string>
     <string name="update_installed">Установлена</string>

@@ -62,7 +62,6 @@
     <!-- System status detail -->
     <string name="system_status">Stan systemu</string>
     <string name="info_manager_version">Menedżer</string>
-    <string name="info_api_version">API Xposed</string>
     <string name="info_section_build">Co jest uruchomione?</string>
     <string name="info_section_health">Czy działa poprawnie?</string>
     <string name="info_section_device">To urządzenie</string>
@@ -208,7 +207,6 @@
     <string name="modules_load_unusable">Włączony, ale framework nie mógł go załadować. Nie jest uruchomiony.</string>
     <string name="modules_load_unsupported_api">Włączony, ale zbudowany dla libxposed API 100, którego ten framework już nie ładuje.</string>
     <string name="modules_incompatible">Wymaga API libxposed %1$d, którego ten framework nie zapewnia.</string>
-    <string name="modules_incompatible_legacy">Wymaga API Xposed %1$d, którego ten framework nie zapewnia.</string>
     <string name="modules_api_behind">Zbudowany dla libxposed API %1$d. API %2$d zmieniło interfejs, więc ten moduł może w pełni nie działać.</string>
     <string name="modules_no_daemon">Vector nie jest uruchomiony, więc lista modułów jest niedostępna. Otwórz stan systemu z poziomu strony głównej, aby sprawdzić przyczynę.</string>
     <!-- Built-in web viewer -->
@@ -313,7 +311,6 @@
     <string name="modules_scope_framework">Podłącza się do frameworka systemu</string>
     <string name="scope_origin_locked">Ustalone przez moduł</string>
     <string name="scope_origin_chosen">Twój wybór</string>
-    <string name="scope_origin_derived">Zawsze w zakresie</string>
     <string name="modules_selection_clear">Wyczyść zaznaczenie</string>
     <plurals name="modules_selected">
         <item quantity="one">%1$d zaznaczony</item>
@@ -446,7 +443,6 @@
     <string name="update_failed_download">Nie udało się pobrać aktualizacji.</string>
     <string name="update_failed_exit">Instalator zakończył się niepowodzeniem (kod wyjścia %1$d).</string>
     <string name="scope_framework_shared">Jeden proces współdzielony przez każdego użytkownika, co ma wpływ na całe urządzenie</string>
-    <string name="scope_self_hook">Ten moduł jest ładowany do własnej aplikacji, w ten sposób informuje o swojej aktywności</string>
     <string name="update_no_output">Instalator nie wygenerował żadnego wyniku.</string>
     <string name="update_versions">Wszystkie wersje</string>
     <string name="update_installed">Zainstalowana</string>

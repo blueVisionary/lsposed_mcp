@@ -64,16 +64,6 @@ data class ScopeUiState(
      * about a distinction that does not exist, so it is not shown.
      */
     val multipleUsers: Boolean = false,
-    /**
-     * Whether the module is loaded into its own process whatever the scope table says.
-     *
-     * A legacy module reports being active by hooking a method in its own app, so it has to be in
-     * its own scope before it can say anything at all, and the daemon derives that one target
-     * rather than storing it. Nothing comes back from `getModuleScope` to say so — so without
-     * this, the one row the module certainly hooks is the one row shown unticked, and with the
-     * module filter at its default it is not shown at all.
-     */
-    val selfHooked: Boolean = false,
 )
 
 class ScopeViewModel(
@@ -168,7 +158,7 @@ class ScopeViewModel(
     val showRecommendedOnly = MutableStateFlow(false)
 
     /**
-     * Whether other Xposed modules appear in the list.
+     * Whether other modules appear in the list.
      *
      * They are installed apps like any other and a module *can* legitimately hook one, but that
      * is rare enough that the default is off: on a device with two dozen modules, listing them
@@ -274,14 +264,6 @@ class ScopeViewModel(
                 // hundred apps would offer a choice that does not exist. Absolute, unlike the
                 // filters below: this is not a view of the list the reader chose, it is the list.
                 val locked = view.state.recommended.staticScope
-                // The row the daemon hooks whether or not the table names it. Matched on the user
-                // as well as the package: the same module in a work profile is another copy with
-                // its own row, and only the copy this screen is editing is the one being loaded
-                // into the process in front of it.
-                fun implicit(app: AppInfo) =
-                    view.state.selfHooked &&
-                        app.packageName == modulePackageName &&
-                        app.userId == userId
                 filters.apps
                     .asSequence()
                     .filter { app -> !locked || app.packageName in recommended }
@@ -296,13 +278,10 @@ class ScopeViewModel(
                         // the list mid-edit, taking with it the only tick that could undo the
                         // mistake. So a row counts as in play if it was in force when this screen
                         // opened, is in the draft now, or has been touched during this visit.
-                        // Derived counts throughout, so the module's own row survives every filter
-                        // — including the module filter, which is off by default and would
-                        // otherwise hide the row this whole exemption exists to show.
+                        // Rows already in force or being edited survive every filter.
                         val target = ScopeTarget(app.packageName, app.userId)
                         val inPlay =
-                            implicit(app) ||
-                                target in filters.draft ||
+                            target in filters.draft ||
                                 target in filters.saved ||
                                 target in filters.touched
                         val requested = app.packageName in recommended
@@ -348,9 +327,7 @@ class ScopeViewModel(
                     .map { app ->
                         app.copy(
                             isSelectedInScope =
-                                implicit(app) ||
-                                    ScopeTarget(app.packageName, app.userId) in filters.draft,
-                            isImplicitInScope = implicit(app),
+                                ScopeTarget(app.packageName, app.userId) in filters.draft,
                             isRecommended = app.packageName in recommended,
                         )
                     }
@@ -385,13 +362,9 @@ class ScopeViewModel(
                         // cannot be found by scrolling, so it has to lead the group it is being
                         // picked from — and once it is in the scope it is a member like any other,
                         // with no claim to sit above targets that are already in force.
-                        // A derived row is in force by definition: it is not waiting on an apply,
-                        // and grouping it with the newly ticked would promise a write that will
-                        // never happen.
                         val (inForce, newlyTicked) =
                             chosen.partition {
-                                it.isImplicitInScope ||
-                                    ScopeTarget(it.packageName, it.userId) in filters.saved
+                                ScopeTarget(it.packageName, it.userId) in filters.saved
                             }
                         inForce + frameworkFirst(newlyTicked) + frameworkFirst(rest)
                     }
@@ -553,12 +526,6 @@ class ScopeViewModel(
                         recommended = recommended,
                         loading = false,
                         multipleUsers = userCount > 1,
-                        // The manager's own reading of the APK, not the daemon's. The daemon
-                        // settles this while it loads the module and never tells anyone — and it
-                        // only holds an answer for a module that is enabled, which is precisely not
-                        // the state a module is in while its scope is being chosen for the first
-                        // time.
-                        selfHooked = manifest?.isLegacy == true,
                     )
             } finally {
                 if (_uiState.value.loading) {
@@ -653,10 +620,6 @@ class ScopeViewModel(
 
     /** Local only. Nothing reaches the daemon until [apply]. */
     fun toggle(app: AppInfo, selected: Boolean) {
-        // A derived row is not the scope table's to give or to take away. Writing a row of our own
-        // for it would neither add the target — it is already there — nor let it be removed, and
-        // unticking it would draw an empty box beside a process the module is still loaded into.
-        if (app.isImplicitInScope) return
         val target = ScopeTarget(app.packageName, app.userId)
         // Before the draft changes, so the row cannot be filtered out by the very edit being made.
         touched.value = touched.value + target
@@ -664,15 +627,9 @@ class ScopeViewModel(
             if (selected) draftScope.value + target else draftScope.value - target
     }
 
-    // Both skip the derived row for the reason [toggle] gives: it is shown among the visible rows
-    // but it is not one of the ones being written, and either of these sweeping it up would report
-    // a change to a row whose tick nothing here decides.
     fun selectAllVisible() {
         draftScope.value =
-            draftScope.value +
-                filteredApps.value
-                    .filterNot { it.isImplicitInScope }
-                    .map { ScopeTarget(it.packageName, it.userId) }
+            draftScope.value + filteredApps.value.map { ScopeTarget(it.packageName, it.userId) }
     }
 
     fun clearAllVisible() {
@@ -681,7 +638,6 @@ class ScopeViewModel(
         // of the list is already clear and nothing is being done to it.
         val cleared =
             filteredApps.value
-                .filterNot { it.isImplicitInScope }
                 .map { ScopeTarget(it.packageName, it.userId) }
                 .filterTo(mutableSetOf()) { it in draft }
         // Unticking everything visible must not empty the list as well. Without this, clearing a

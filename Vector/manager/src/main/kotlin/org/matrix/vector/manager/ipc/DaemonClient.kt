@@ -50,7 +50,7 @@ class DaemonClient(private val serviceState: StateFlow<IManagerService?>) {
             }
         }
 
-    suspend fun getLibxposedApiVersion(): Result<Int> = runIpc { it.libxposedApiVersion }
+    suspend fun getModuleApiVersion(): Result<Int> = runIpc { it.moduleApiVersion }
 
     suspend fun getEnabledModules(): Result<List<String>> = runIpc { it.enabledModules
     }
@@ -58,7 +58,7 @@ class DaemonClient(private val serviceState: StateFlow<IManagerService?>) {
     /**
      * The activity that would open for this package, or null when it has none.
      *
-     * Three categories, in order. A module that declares the Xposed settings category is naming its
+     * Three categories, in order. A module that declares the module settings category is naming its
      * companion — the screen its author wrote to configure it — and for a module that wins.
      * `CATEGORY_INFO` comes next: it is what an app declares when it has a screen worth opening but
      * deliberately keeps out of the launcher, which is the common shape for a module.
@@ -80,7 +80,7 @@ class DaemonClient(private val serviceState: StateFlow<IManagerService?>) {
         companionFirst: Boolean,
     ): Result<ActivityInfo?> = runIpc { service ->
         val categories = buildList {
-            if (companionFirst) add(XPOSED_MODULE_SETTINGS_CATEGORY)
+            if (companionFirst) add(MODULE_SETTINGS_CATEGORY)
             add(Intent.CATEGORY_INFO)
             add(Intent.CATEGORY_LAUNCHER)
         }
@@ -370,9 +370,6 @@ class DaemonClient(private val serviceState: StateFlow<IManagerService?>) {
 private const val FLAG_SHOW_FOR_ALL_USERS = 0x0400
 
 /**
- * How an Xposed module has advertised its settings screen since the original framework.
- *
- * A module that hides its launcher icon still needs somewhere to be configured from, and this is
- * where it says so.
+ * The standard category used by LSPosed modules to advertise a settings screen.
  */
-private const val XPOSED_MODULE_SETTINGS_CATEGORY = "de.robv.android.xposed.category.MODULE_SETTINGS"
+private const val MODULE_SETTINGS_CATEGORY = "de.robv.android.xposed.category.MODULE_SETTINGS"

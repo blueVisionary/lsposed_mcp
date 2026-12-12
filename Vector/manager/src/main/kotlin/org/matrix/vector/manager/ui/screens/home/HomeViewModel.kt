@@ -401,7 +401,7 @@ class HomeViewModel(
                     logW("status: framework version code unavailable, update check skipped", e)
                 }
                 .getOrDefault(0L)
-        val api = daemon.getLibxposedApiVersion().getOrNull()
+        val api = daemon.getModuleApiVersion().getOrNull()
 
         // One line for both, because they fail together on a wedged binder and only these two
         // defaults synthesise a red HealthIssue card.

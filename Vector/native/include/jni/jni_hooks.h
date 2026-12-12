@@ -15,7 +15,4 @@ void RegisterHookBridge(JNIEnv *env);
 /// Registers the JNI methods for the NativeApiBridge.
 void RegisterNativeApiBridge(JNIEnv *env);
 
-/// Registers the JNI methods for the ResourcesHook bridge.
-void RegisterResourcesHook(JNIEnv *env);
-
 }  // namespace vector::native::jni
