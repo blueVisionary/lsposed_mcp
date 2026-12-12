@@ -96,6 +96,7 @@ fun SystemStatusScreen(
     val context = LocalContext.current
     val statusNotification by viewModel.statusNotification.collectAsStateWithLifecycle()
     val hiddenIcon by viewModel.hiddenIcon.collectAsStateWithLifecycle()
+    val moduleMapsState by viewModel.moduleMapsState.collectAsStateWithLifecycle()
     val presence by viewModel.presence.collectAsStateWithLifecycle()
     val managerInstall by viewModel.managerInstall.collectAsStateWithLifecycle()
 
@@ -125,7 +126,7 @@ fun SystemStatusScreen(
     // Read once per visit rather than watched: a crash cannot be recorded while this screen is on
     // screen, because the process that would record it is the one drawing it.
     var crash by remember { mutableStateOf(CrashRecorder.newest(context)) }
-    // The two switches below belong to the framework, so they are only live while it is.
+    // The switches below belong to the framework, so they are only live while it is.
     val daemonAlive = status.daemonUsable
     val snackbars = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -216,6 +217,20 @@ fun SystemStatusScreen(
                     checked = statusNotification,
                     enabled = daemonAlive,
                     onCheckedChange = viewModel::setStatusNotification,
+                )
+            }
+            item {
+                FrameworkToggle(
+                    title = stringResource(R.string.module_maps),
+                    subtitle =
+                        stringResource(
+                            if (moduleMapsState == IManagerService.MODULE_MAPS_UNAVAILABLE)
+                                R.string.module_maps_unavailable
+                            else R.string.module_maps_summary
+                        ),
+                    checked = moduleMapsState == IManagerService.MODULE_MAPS_ENABLED,
+                    enabled = daemonAlive && moduleMapsState != IManagerService.MODULE_MAPS_UNAVAILABLE,
+                    onCheckedChange = viewModel::setModuleMapsHidden,
                 )
             }
             item {

@@ -1,6 +1,6 @@
 # 模块兼容性与按需采集修改记录
 
-日期：2026-12-04；2026-12-11 更新为仅支持现代 LSPosed 模块。
+日期：2026-12-04；2026-12-11 更新为仅支持现代 LSPosed 模块；2026-12-12 增加 APatch KPM 模块 maps 过滤验证。
 
 ## 修改结果
 
@@ -32,6 +32,7 @@ Agent 的 stopAnalysis 沿用原有流程：等待模块确认；不能确认则
 | native 生命周期测试 | 真机独立进程执行，以模拟 Hook 接口验证默认不安装、接口未就绪、安装失败、共享安装、快照/期限、工作线程重建、在途调用停止和原函数转发 |
 | 模块元数据测试 | 测试已更新为验证标准 API 101/102、runtime、双目录优先级、staticScope、传统入口拒绝、API 100 拒绝 |
 | LSPosed 真机加载 | `f32d99ee`（Android 15、APatch）通过仅标准 `META-INF/xposed/` 模块加载和端到端预检；三次夹具调用均为 Java 替换值 101、native 替换值 202，观察方法保持原结果；传统 `dev.keeta.capture` 启用后仍不加载，已恢复禁用 |
+| APatch KPM maps 过滤 | `f32d99ee`（MOMO 11284、KernelPatch 0.13.9、Linux 5.15.167）通过控制查询、原函数转发、零规则、单规则、禁用恢复、Manager 开关和模块启停同步；目标 APK 路径从进程 maps 消失，禁用后恢复；三组 Java/native 夹具结果保持 `javaOne=101`、`nativeOne=202`、`javaTwo=12`、`nativeTwo=12`，原异常不变。当前采用临时加载，未嵌入 boot 镜像 |
 | 产物审计 | 所有 DEX 均纳入扫描；各 ABI 的模块导出仅 JNI_OnLoad/native_init，Vector 导出仅 zygisk_module_entry |
 | 补丁重建校验 | tools/prepare_vector.py --check 通过，更新已写入受版本控制的 Vector 集成补丁 |
 
@@ -48,6 +49,7 @@ Agent 的 stopAnalysis 沿用原有流程：等待模块确认；不能确认则
 - 构建和测试日志：`reports/module-build.log`、`reports/vector-build.log`、`reports/pc-tests.log`、`reports/native-lifecycle-test.log`、`reports/module-metadata-test.log`。
 - 字符串、DEX、导出和 SHA-256：`reports/artifact-audit.json`。
 - 2026-12-11 LSPosed 真机证据：`reports/device-lsposed-20261211/calls.jsonl`、`standard-only.log`、`core-rename.log` 和 `artifact-audit.json`。
+- 2026-12-12 KPM 证据：`reports/device-maps-kpm-20261212/acceptance/calls.jsonl`、`acceptance-manager/calls.jsonl`、`artifact-audit.json` 和设备内核 BTF 布局记录。
 
 审计确认 Release native 库仍存在 LSPlant、LSPHooker_ 等字节特征。这不证明它们一定处于春秋扫描区域，也不证明运行时生成类名未被覆盖。运行时混淆和具体命中分支需要部署后单独验证。
 

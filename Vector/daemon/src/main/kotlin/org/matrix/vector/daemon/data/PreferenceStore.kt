@@ -91,6 +91,12 @@ object PreferenceStore {
   fun setStatusNotification(enabled: Boolean) =
       updateModulePref("lspd", 0, "config", "enable_status_notification", enabled)
 
+  fun isModuleMapsHidden(): Boolean =
+      getModulePrefs("lspd", 0, "config")["hide_module_maps"] as? Boolean ?: true
+
+  fun setModuleMapsHidden(enabled: Boolean) =
+      updateModulePref("lspd", 0, "config", "hide_module_maps", enabled)
+
   fun isVerboseLogEnabled(): Boolean =
       getModulePrefs("lspd", 0, "config")["enable_verbose_log"] as? Boolean ?: true
 

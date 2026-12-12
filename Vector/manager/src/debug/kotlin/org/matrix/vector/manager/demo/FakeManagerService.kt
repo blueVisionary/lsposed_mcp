@@ -294,6 +294,10 @@ class FakeManagerService(
     // failed read: it is handed upstream as a *successful* answer, so answering false would leave
     // the status page's switch — and the ManagerPresence field HomeViewModel fills from the same
     // call — showing the opposite of what an untouched device with a real daemon behind it says.
+    override fun getModuleMapsState(): Int = real?.moduleMapsState ?: IManagerService.MODULE_MAPS_UNAVAILABLE
+
+    override fun setModuleMapsHidden(hidden: Boolean): Boolean = real?.setModuleMapsHidden(hidden) ?: false
+
     override fun isStatusNotificationEnabled(): Boolean = real?.isStatusNotificationEnabled ?: true
 
     override fun setStatusNotificationEnabled(enabled: Boolean) {

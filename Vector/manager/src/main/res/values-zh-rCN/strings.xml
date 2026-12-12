@@ -44,6 +44,9 @@
     <string name="info_not_injected">未注入</string>
     <string name="status_notification">状态通知</string>
     <string name="status_notification_summary">一条常驻通知，用于显示 Vector 正在运行。</string>
+    <string name="module_maps">从进程 maps 中隐藏模块 APK</string>
+    <string name="module_maps_summary">通过 APatch 内核模块过滤作用域应用中的模块 APK 映射，策略变更会在应用下次读取 maps 时生效。</string>
+    <string name="module_maps_unavailable">请先在 APatch 中嵌入或加载 vector-maps.kpm。未加载内核模块时，模块注入仍可正常工作。</string>
     <string name="home_quarter_title">近期动态</string>
     <plurals name="home_commit_count">
         <item quantity="other">%1$d 次提交</item>

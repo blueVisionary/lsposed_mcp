@@ -24,6 +24,8 @@ python3 tools/package_agent.py
 
 定制 Vector 仅支持现代 LSPosed 模块及标准模块入口，保留作用域、Hook、热重载和远程配置能力。传统 Xposed 模块兼容层已移除；框架自身需要的反射与 before/after Hook 已迁移到 Vector 自有实现。JNI 注册采集按规则开启，已发布 native Hook 无法安全撤销时要求重启目标进程。修改范围、验证结果及部署后待测项见 [模块兼容性与按需采集记录](docs/module-compatibility-and-lifecycle.md)。
 
+APatch 设备可使用 `kpm/vector-maps.kpm` 隐藏注入模块的 APK `maps` 记录。Vector ZIP 已包含该 KPM 和 `bin/arm64-v8a/vector-kpmctl`；在 APatch Manager 中选择临时加载，或嵌入 boot 镜像实现开机加载，然后在 Vector Manager 的系统状态页开启「从进程 maps 中隐藏模块 APK」。守护进程会在模块启停和作用域变化后同步进程名、UID 与 APK 完整路径，KPM 只过滤对应进程的 `/proc/<pid>/maps` 输出，不修改实际内存映射。临时加载在重启后失效；卸载 Vector 时控制工具会先关闭过滤。当前实现面向 arm64，并按 Linux 5.15 实测布局编写，其他内核版本需先验证结构兼容性。未加载 KPM 时界面显示不可用，模块注入不受影响。
+
 产物位于 `dist/lsposed-mcp-agent.zip`、`android/module/build/outputs/apk/debug/module-debug.apk` 和 `Vector/zygisk/release/` 中的定制 Vector ZIP。将 Agent ZIP 交给 Magisk/APatch 安装，将分析模块 APK 安装到手机，再使用定制 Vector；重启后检查三者状态。Agent 首次启动会在 `/data/adb/runtime_analysis_service/identity.json` 生成设备身份。
 
 分析模块名称为「动察 · DynaScope」，包名为 `io.github.dynascope.module`，Agent 本机接入 socket 为 `runtime_agent_ipc`。模块元数据使用 `META-INF/runtime/`，必须与此定制 Vector 配套使用，旧 APK 和原版 Vector 不兼容。从旧版升级时先卸载旧的 `dev.runtime.channel`（更早版本为 `io.github.lsposedmcp.module`），再安装新 APK，并同步更新 Agent ZIP 与定制 Vector；旧版 Agent 与新版 PC 接入协议不兼容。定制 Vector 的 Debug 和 Release 均启用运行时 Dex 混淆；本地构建不能代替真机隐蔽性验收。

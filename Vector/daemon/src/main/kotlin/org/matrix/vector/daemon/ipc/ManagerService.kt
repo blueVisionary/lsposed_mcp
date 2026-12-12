@@ -35,6 +35,7 @@ import org.matrix.vector.daemon.VectorDaemon
 import org.matrix.vector.daemon.data.ConfigCache
 import org.matrix.vector.daemon.data.FileSystem
 import org.matrix.vector.daemon.data.ModuleDatabase
+import org.matrix.vector.daemon.data.ModuleMapsController
 import org.matrix.vector.daemon.data.PreferenceStore
 import org.matrix.vector.daemon.env.Dex2OatServer
 import org.matrix.vector.daemon.env.LogcatMonitor
@@ -518,6 +519,17 @@ object ManagerService : IManagerService.Stub() {
   }
 
   override fun optimizePackage(packageName: String) = PackageOptimizer.optimize(packageName)
+
+  override fun getModuleMapsState() = ModuleMapsController.status()
+
+  override fun setModuleMapsHidden(hidden: Boolean): Boolean {
+    val previous = PreferenceStore.isModuleMapsHidden()
+    PreferenceStore.setModuleMapsHidden(hidden)
+    if (ConfigCache.syncModuleMapsPolicy()) return true
+    PreferenceStore.setModuleMapsHidden(previous)
+    ConfigCache.syncModuleMapsPolicy()
+    return false
+  }
 
   override fun getDex2OatWrapperState() =
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Dex2OatServer.compatibility else 0

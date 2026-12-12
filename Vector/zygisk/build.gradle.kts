@@ -66,6 +66,30 @@ dependencies {
     compileOnly(projects.hiddenapi.stubs)
 }
 
+val androidNdkHome =
+    providers
+        .environmentVariable("ANDROID_NDK_HOME")
+        .orElse(
+            providers.environmentVariable("ANDROID_HOME").map {
+                "$it/ndk/${rootProject.extra["androidCompileNdkVersion"]}"
+            }
+        )
+        .orElse(
+            providers.environmentVariable("ANDROID_SDK_ROOT").map {
+                "$it/ndk/${rootProject.extra["androidCompileNdkVersion"]}"
+            }
+        )
+
+val buildModuleMapsKpm =
+    tasks.register<Exec>("buildModuleMapsKpm") {
+        group = "Vector Module Packaging"
+        workingDir = rootProject.file("kpm")
+        environment("ANDROID_NDK_HOME", androidNdkHome)
+        commandLine("make", "all")
+        inputs.files("vector_maps.c", "control.c", "control_protocol.h", "kpm_abi.h", "Makefile")
+        outputs.files("build/vector-maps.kpm", "build/vector-kpmctl")
+    }
+
 val zipAll = tasks.register("zipAll") { group = "Vector" }
 
 androidComponents {
@@ -88,6 +112,7 @@ androidComponents {
                     ":manager:package$variantCapped",
                     ":daemon:package$variantCapped",
                     ":dex2oat:externalNativeBuild$variantCapped",
+                    buildModuleMapsKpm,
                 )
                 into(tempModuleDir)
                 from("${rootProject.projectDir}/README.md")
@@ -157,6 +182,8 @@ androidComponents {
                     from(dexOutPath)
                     rename("classes.dex", "vector.dex")
                 }
+                into("kpm") { from(rootProject.file("kpm/build/vector-maps.kpm")) }
+                into("bin/arm64-v8a") { from(rootProject.file("kpm/build/vector-kpmctl")) }
                 val injected = objects.newInstance<Injected>(tempModuleDir.get().asFile.path)
                 doLast {
                     injected.factory.fileTree().from(injected.moduleDir).visit {

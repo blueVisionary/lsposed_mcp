@@ -73,7 +73,7 @@ interface IManagerService {
      * transaction ids follow declaration order, this number is the only thing standing between a
      * mismatched pair and a call that lands on the wrong method.</p>
      */
-    const int PROTOCOL_VERSION = 1;
+    const int PROTOCOL_VERSION = 2;
 
     /**
      * Which generation of this interface the daemon implements, never below 1.
@@ -401,6 +401,16 @@ interface IManagerService {
      * what is captured from here on changes.</p>
      */
     void setVerboseLogEnabled(boolean enabled);
+
+    const int MODULE_MAPS_UNAVAILABLE = -1;
+    const int MODULE_MAPS_DISABLED = 0;
+    const int MODULE_MAPS_ENABLED = 1;
+
+    /** Whether the APatch kernel module is loaded and currently filtering module APK mappings. */
+    int getModuleMapsState();
+
+    /** Updates the filter preference and synchronizes all resolved module scopes. */
+    boolean setModuleMapsHidden(boolean hidden);
 
     // ---- logs -------------------------------------------------------------------------------------
 

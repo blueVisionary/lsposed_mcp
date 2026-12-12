@@ -142,6 +142,11 @@ object ConfigCache {
     cacheUpdateChannel.trySend(Unit)
   }
 
+  fun syncModuleMapsPolicy(): Boolean {
+    ensureCacheReady()
+    return ModuleMapsController.sync(state.scopes)
+  }
+
   /** Builds a completely new Immutable State and atomically swaps it. */
   private fun performCacheUpdate() {
     synchronized(rebuildLock) {
@@ -411,6 +416,7 @@ object ConfigCache {
         staticScopes = newStaticScopes
       }
 
+      ModuleMapsController.sync(newScopes)
       Log.d(TAG, "Cache Update Complete. Map Swap successful.")
 
       // Targets are removed only after the module set has been published.

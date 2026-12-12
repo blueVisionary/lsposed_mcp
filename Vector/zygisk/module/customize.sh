@@ -86,6 +86,12 @@ for file in module.prop action.sh service.sh uninstall.sh sepolicy.rule framewor
     extract "$ZIPFILE" "$file" "$MODPATH"
 done
 
+if [ "$ARCH" = "arm64" ]; then
+    ui_print "- Extracting APatch kernel module and control tool"
+    extract "$ZIPFILE" "kpm/vector-maps.kpm" "$MODPATH"
+    extract "$ZIPFILE" "bin/arm64-v8a/vector-kpmctl" "$MODPATH"
+fi
+
 ui_print "- Extracting Zygisk libraries"
 mkdir -p "$MODPATH/zygisk"
 
@@ -133,6 +139,7 @@ set_perm_recursive "$MODPATH" 0 0 0755 0644
 
 set_perm "$MODPATH/daemon" 0 0 0744
 set_perm "$MODPATH/cli" 0 0 0744
+[ -f "$MODPATH/bin/arm64-v8a/vector-kpmctl" ] && set_perm "$MODPATH/bin/arm64-v8a/vector-kpmctl" 0 0 0755
 
 if [ "$(grep_prop ro.maple.enable)" = "1" ]; then
     ui_print "- Add ro.maple.enable=0"

@@ -190,7 +190,7 @@ class HomeViewModel(
     // --- how the manager can be reached -------------------------------------------------------
     // Above `init` on purpose: a Kotlin class body initialises top to bottom, so the refresh in
     // `init` would run against a `_presence` that does not exist yet — it writes there
-    // synchronously, before it launches anything. The two framework toggles are here for the same
+    // synchronously, before it launches anything. The framework toggles are here for the same
     // concern rather than the same certainty: `init` reaches `refreshToggles` through
     // `refreshPresence`, and `viewModelScope` dispatches on `Main.immediate`, so that body starts
     // running on the thread that is still constructing this object instead of being posted for
@@ -214,6 +214,9 @@ class HomeViewModel(
     // until the daemon answers.
     private val _hiddenIcon = MutableStateFlow(true)
     val hiddenIcon: StateFlow<Boolean> = _hiddenIcon.asStateFlow()
+
+    private val _moduleMapsState = MutableStateFlow(IManagerService.MODULE_MAPS_UNAVAILABLE)
+    val moduleMapsState: StateFlow<Int> = _moduleMapsState.asStateFlow()
 
     /**
      * How this manager can be opened, and how it currently is.
@@ -336,7 +339,7 @@ class HomeViewModel(
             combine(ServiceLocator.service, ServiceLocator.peerMismatch) { service, _ -> service }
                 .collect { service ->
                     refreshStatus(service)
-                    // Both switches on the status page hold the daemon's state rather than ours,
+                    // The switches on the status page hold the daemon's state rather than ours,
                     // and the binder is what they need. This runs for every binder, including one
                     // already in hand when `refreshPresence` ran above — a second read of two
                     // idempotent values — and it is here for the one that arrives afterwards,
@@ -508,7 +511,7 @@ class HomeViewModel(
     val frameworkUpdate: StateFlow<FrameworkUpdateState> = ServiceLocator.frameworkUpdates.state
 
     /**
-     * Re-reads both framework switches from the daemon, and is meant to be called again.
+     * Re-reads the framework switches from the daemon, and is meant to be called again.
      *
      * `ServiceLocator.service` does not emit a second time while one binder stays alive, so the
      * collect in `init` is a single shot: with no other caller, one dropped transaction pinned both
@@ -552,6 +555,10 @@ class HomeViewModel(
             .isForcedLauncherIcons()
             .onSuccess { _hiddenIcon.value = it }
             .onFailure { e -> logW("status: launcher-icon toggle unread", e) }
+        daemon
+            .getModuleMapsState()
+            .onSuccess { _moduleMapsState.value = it }
+            .onFailure { e -> logW("status: module-maps toggle unread", e) }
     }
 
     fun setStatusNotification(enabled: Boolean) {
@@ -582,6 +589,25 @@ class HomeViewModel(
                 // so a transaction that arrived is not yet a setting that changed.
                 _hiddenIcon.value = daemon.isForcedLauncherIcons().getOrDefault(force)
             }
+        }
+    }
+
+    fun setModuleMapsHidden(hidden: Boolean) {
+        viewModelScope.launch {
+            daemon
+                .setModuleMapsHidden(hidden)
+                .onSuccess { accepted ->
+                    _moduleMapsState.value =
+                        if (accepted) {
+                            if (hidden) IManagerService.MODULE_MAPS_ENABLED
+                            else IManagerService.MODULE_MAPS_DISABLED
+                        } else {
+                            daemon.getModuleMapsState().getOrDefault(
+                                IManagerService.MODULE_MAPS_UNAVAILABLE
+                            )
+                        }
+                }
+                .onFailure { e -> logE("framework: setting module maps hiding failed", e) }
         }
     }
 

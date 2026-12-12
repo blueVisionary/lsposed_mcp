@@ -213,6 +213,12 @@ class DaemonClient(private val serviceState: StateFlow<IManagerService?>) {
         it.setStatusNotificationEnabled(enabled)
     }
 
+    suspend fun getModuleMapsState(): Result<Int> = runIpc { it.moduleMapsState }
+
+    suspend fun setModuleMapsHidden(hidden: Boolean): Result<Boolean> = runIpc {
+        it.setModuleMapsHidden(hidden)
+    }
+
     suspend fun isVerboseLogEnabled(): Result<Boolean> = runIpc { it.isVerboseLogEnabled }
 
     suspend fun setVerboseLogEnabled(enabled: Boolean): Result<Unit> = runIpc { it.setVerboseLogEnabled(enabled)

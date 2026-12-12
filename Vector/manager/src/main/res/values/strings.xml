@@ -89,6 +89,9 @@
     <string name="info_not_injected">Not injected</string>
     <string name="status_notification">Status notification</string>
     <string name="status_notification_summary">A persistent notification showing that Vector is running.</string>
+    <string name="module_maps">Hide module APKs from process maps</string>
+    <string name="module_maps_summary">Uses the APatch kernel module to omit injected module APK mappings for apps in scope. Existing processes pick up policy changes on their next maps read.</string>
+    <string name="module_maps_unavailable">Embed or load vector-maps.kpm in APatch to use this feature. Module injection continues without it.</string>
     <string name="force_launcher_icons">Stop apps hiding their launcher icons</string>
     <string name="force_launcher_icons_summary">Since Android 10, an app that hides its own launcher icon gets one back that opens its app info page. Turn this off to let it stay hidden — your launcher may not catch up until it restarts. Apps that never had a launcher icon, including most modules, are unaffected.</string>
     <!-- Home: the community feed -->

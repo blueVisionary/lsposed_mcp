@@ -12920,3 +12920,1284 @@ index 8c6d16a5df9fa80fcb664a4fb4790f0d2d9c739a..dff16ddd31fe7037a13e28dfaae794df
                                          param.thisObject,
                                          "mApplicationInfo",
                                      ) as ApplicationInfo
+diff --git a/daemon/src/main/jni/CMakeLists.txt b/daemon/src/main/jni/CMakeLists.txt
+index 4723660..9ea323e 100644
+--- a/daemon/src/main/jni/CMakeLists.txt
++++ b/daemon/src/main/jni/CMakeLists.txt
+@@ -8,12 +8,16 @@ add_subdirectory(${VECTOR_ROOT}/external external)
+ set(SOURCES
+         dex2oat.cpp
+         logcat.cpp
++        module_maps.cpp
+         obfuscation.cpp
+         )
+ 
+ add_library(${PROJECT_NAME} SHARED ${SOURCES})
+ 
+-target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
++target_include_directories(${PROJECT_NAME} PRIVATE
++        ${CMAKE_CURRENT_SOURCE_DIR}
++        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../kpm
++        )
+ 
+ target_link_libraries(${PROJECT_NAME} PRIVATE lsplant_static dex_builder_static android log)
+ 
+diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt
+index 5e3c84b..5dc2410 100644
+--- a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt
++++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ConfigCache.kt
+@@ -142,6 +142,11 @@ object ConfigCache {
+     cacheUpdateChannel.trySend(Unit)
+   }
+ 
++  fun syncModuleMapsPolicy(): Boolean {
++    ensureCacheReady()
++    return ModuleMapsController.sync(state.scopes)
++  }
++
+   /** Builds a completely new Immutable State and atomically swaps it. */
+   private fun performCacheUpdate() {
+     synchronized(rebuildLock) {
+@@ -411,6 +416,7 @@ object ConfigCache {
+         staticScopes = newStaticScopes
+       }
+ 
++      ModuleMapsController.sync(newScopes)
+       Log.d(TAG, "Cache Update Complete. Map Swap successful.")
+ 
+       // Targets are removed only after the module set has been published.
+diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/PreferenceStore.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/PreferenceStore.kt
+index bf1f490..210a93e 100644
+--- a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/PreferenceStore.kt
++++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/PreferenceStore.kt
+@@ -91,6 +91,12 @@ object PreferenceStore {
+   fun setStatusNotification(enabled: Boolean) =
+       updateModulePref("lspd", 0, "config", "enable_status_notification", enabled)
+ 
++  fun isModuleMapsHidden(): Boolean =
++      getModulePrefs("lspd", 0, "config")["hide_module_maps"] as? Boolean ?: true
++
++  fun setModuleMapsHidden(enabled: Boolean) =
++      updateModulePref("lspd", 0, "config", "hide_module_maps", enabled)
++
+   fun isVerboseLogEnabled(): Boolean =
+       getModulePrefs("lspd", 0, "config")["enable_verbose_log"] as? Boolean ?: true
+ 
+diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/ManagerService.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/ManagerService.kt
+index 326fe4e..7256f41 100644
+--- a/daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/ManagerService.kt
++++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/ManagerService.kt
+@@ -35,6 +35,7 @@ import org.matrix.vector.daemon.VectorDaemon
+ import org.matrix.vector.daemon.data.ConfigCache
+ import org.matrix.vector.daemon.data.FileSystem
+ import org.matrix.vector.daemon.data.ModuleDatabase
++import org.matrix.vector.daemon.data.ModuleMapsController
+ import org.matrix.vector.daemon.data.PreferenceStore
+ import org.matrix.vector.daemon.env.Dex2OatServer
+ import org.matrix.vector.daemon.env.LogcatMonitor
+@@ -519,6 +520,17 @@ object ManagerService : IManagerService.Stub() {
+ 
+   override fun optimizePackage(packageName: String) = PackageOptimizer.optimize(packageName)
+ 
++  override fun getModuleMapsState() = ModuleMapsController.status()
++
++  override fun setModuleMapsHidden(hidden: Boolean): Boolean {
++    val previous = PreferenceStore.isModuleMapsHidden()
++    PreferenceStore.setModuleMapsHidden(hidden)
++    if (ConfigCache.syncModuleMapsPolicy()) return true
++    PreferenceStore.setModuleMapsHidden(previous)
++    ConfigCache.syncModuleMapsPolicy()
++    return false
++  }
++
+   override fun getDex2OatWrapperState() =
+       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Dex2OatServer.compatibility else 0
+ 
+diff --git a/manager/src/debug/kotlin/org/matrix/vector/manager/demo/FakeManagerService.kt b/manager/src/debug/kotlin/org/matrix/vector/manager/demo/FakeManagerService.kt
+index 61a2843..d133e59 100644
+--- a/manager/src/debug/kotlin/org/matrix/vector/manager/demo/FakeManagerService.kt
++++ b/manager/src/debug/kotlin/org/matrix/vector/manager/demo/FakeManagerService.kt
+@@ -294,6 +294,10 @@ class FakeManagerService(
+     // failed read: it is handed upstream as a *successful* answer, so answering false would leave
+     // the status page's switch — and the ManagerPresence field HomeViewModel fills from the same
+     // call — showing the opposite of what an untouched device with a real daemon behind it says.
++    override fun getModuleMapsState(): Int = real?.moduleMapsState ?: IManagerService.MODULE_MAPS_UNAVAILABLE
++
++    override fun setModuleMapsHidden(hidden: Boolean): Boolean = real?.setModuleMapsHidden(hidden) ?: false
++
+     override fun isStatusNotificationEnabled(): Boolean = real?.isStatusNotificationEnabled ?: true
+ 
+     override fun setStatusNotificationEnabled(enabled: Boolean) {
+diff --git a/manager/src/main/kotlin/org/matrix/vector/manager/ipc/DaemonClient.kt b/manager/src/main/kotlin/org/matrix/vector/manager/ipc/DaemonClient.kt
+index 70da7f0..2836fdf 100644
+--- a/manager/src/main/kotlin/org/matrix/vector/manager/ipc/DaemonClient.kt
++++ b/manager/src/main/kotlin/org/matrix/vector/manager/ipc/DaemonClient.kt
+@@ -213,6 +213,12 @@ class DaemonClient(private val serviceState: StateFlow<IManagerService?>) {
+         it.setStatusNotificationEnabled(enabled)
+     }
+ 
++    suspend fun getModuleMapsState(): Result<Int> = runIpc { it.moduleMapsState }
++
++    suspend fun setModuleMapsHidden(hidden: Boolean): Result<Boolean> = runIpc {
++        it.setModuleMapsHidden(hidden)
++    }
++
+     suspend fun isVerboseLogEnabled(): Result<Boolean> = runIpc { it.isVerboseLogEnabled }
+ 
+     suspend fun setVerboseLogEnabled(enabled: Boolean): Result<Unit> = runIpc { it.setVerboseLogEnabled(enabled)
+diff --git a/manager/src/main/kotlin/org/matrix/vector/manager/ui/screens/home/HomeViewModel.kt b/manager/src/main/kotlin/org/matrix/vector/manager/ui/screens/home/HomeViewModel.kt
+index dc3070d..d68531b 100644
+--- a/manager/src/main/kotlin/org/matrix/vector/manager/ui/screens/home/HomeViewModel.kt
++++ b/manager/src/main/kotlin/org/matrix/vector/manager/ui/screens/home/HomeViewModel.kt
+@@ -190,7 +190,7 @@ class HomeViewModel(
+     // --- how the manager can be reached -------------------------------------------------------
+     // Above `init` on purpose: a Kotlin class body initialises top to bottom, so the refresh in
+     // `init` would run against a `_presence` that does not exist yet — it writes there
+-    // synchronously, before it launches anything. The two framework toggles are here for the same
++    // synchronously, before it launches anything. The framework toggles are here for the same
+     // concern rather than the same certainty: `init` reaches `refreshToggles` through
+     // `refreshPresence`, and `viewModelScope` dispatches on `Main.immediate`, so that body starts
+     // running on the thread that is still constructing this object instead of being posted for
+@@ -215,6 +215,9 @@ class HomeViewModel(
+     private val _hiddenIcon = MutableStateFlow(true)
+     val hiddenIcon: StateFlow<Boolean> = _hiddenIcon.asStateFlow()
+ 
++    private val _moduleMapsState = MutableStateFlow(IManagerService.MODULE_MAPS_UNAVAILABLE)
++    val moduleMapsState: StateFlow<Int> = _moduleMapsState.asStateFlow()
++
+     /**
+      * How this manager can be opened, and how it currently is.
+      *
+@@ -336,7 +339,7 @@ class HomeViewModel(
+             combine(ServiceLocator.service, ServiceLocator.peerMismatch) { service, _ -> service }
+                 .collect { service ->
+                     refreshStatus(service)
+-                    // Both switches on the status page hold the daemon's state rather than ours,
++                    // The switches on the status page hold the daemon's state rather than ours,
+                     // and the binder is what they need. This runs for every binder, including one
+                     // already in hand when `refreshPresence` ran above — a second read of two
+                     // idempotent values — and it is here for the one that arrives afterwards,
+@@ -508,7 +511,7 @@ class HomeViewModel(
+     val frameworkUpdate: StateFlow<FrameworkUpdateState> = ServiceLocator.frameworkUpdates.state
+ 
+     /**
+-     * Re-reads both framework switches from the daemon, and is meant to be called again.
++     * Re-reads the framework switches from the daemon, and is meant to be called again.
+      *
+      * `ServiceLocator.service` does not emit a second time while one binder stays alive, so the
+      * collect in `init` is a single shot: with no other caller, one dropped transaction pinned both
+@@ -552,6 +555,10 @@ class HomeViewModel(
+             .isForcedLauncherIcons()
+             .onSuccess { _hiddenIcon.value = it }
+             .onFailure { e -> logW("status: launcher-icon toggle unread", e) }
++        daemon
++            .getModuleMapsState()
++            .onSuccess { _moduleMapsState.value = it }
++            .onFailure { e -> logW("status: module-maps toggle unread", e) }
+     }
+ 
+     fun setStatusNotification(enabled: Boolean) {
+@@ -585,6 +592,25 @@ class HomeViewModel(
+         }
+     }
+ 
++    fun setModuleMapsHidden(hidden: Boolean) {
++        viewModelScope.launch {
++            daemon
++                .setModuleMapsHidden(hidden)
++                .onSuccess { accepted ->
++                    _moduleMapsState.value =
++                        if (accepted) {
++                            if (hidden) IManagerService.MODULE_MAPS_ENABLED
++                            else IManagerService.MODULE_MAPS_DISABLED
++                        } else {
++                            daemon.getModuleMapsState().getOrDefault(
++                                IManagerService.MODULE_MAPS_UNAVAILABLE
++                            )
++                        }
++                }
++                .onFailure { e -> logE("framework: setting module maps hiding failed", e) }
++        }
++    }
++
+     fun refreshFeed(freshness: GitHubRepository.Freshness) {
+         // Claimed before the coroutine starts rather than inside it. A pull-to-refresh that lands
+         // while init's own load is still running would otherwise fetch the same window twice, and
+diff --git a/manager/src/main/kotlin/org/matrix/vector/manager/ui/screens/home/SystemStatusScreen.kt b/manager/src/main/kotlin/org/matrix/vector/manager/ui/screens/home/SystemStatusScreen.kt
+index 912d44c..28e6fd3 100644
+--- a/manager/src/main/kotlin/org/matrix/vector/manager/ui/screens/home/SystemStatusScreen.kt
++++ b/manager/src/main/kotlin/org/matrix/vector/manager/ui/screens/home/SystemStatusScreen.kt
+@@ -96,6 +96,7 @@ fun SystemStatusScreen(
+     val context = LocalContext.current
+     val statusNotification by viewModel.statusNotification.collectAsStateWithLifecycle()
+     val hiddenIcon by viewModel.hiddenIcon.collectAsStateWithLifecycle()
++    val moduleMapsState by viewModel.moduleMapsState.collectAsStateWithLifecycle()
+     val presence by viewModel.presence.collectAsStateWithLifecycle()
+     val managerInstall by viewModel.managerInstall.collectAsStateWithLifecycle()
+ 
+@@ -125,7 +126,7 @@ fun SystemStatusScreen(
+     // Read once per visit rather than watched: a crash cannot be recorded while this screen is on
+     // screen, because the process that would record it is the one drawing it.
+     var crash by remember { mutableStateOf(CrashRecorder.newest(context)) }
+-    // The two switches below belong to the framework, so they are only live while it is.
++    // The switches below belong to the framework, so they are only live while it is.
+     val daemonAlive = status.daemonUsable
+     val snackbars = remember { SnackbarHostState() }
+     val scope = rememberCoroutineScope()
+@@ -218,6 +219,20 @@ fun SystemStatusScreen(
+                     onCheckedChange = viewModel::setStatusNotification,
+                 )
+             }
++            item {
++                FrameworkToggle(
++                    title = stringResource(R.string.module_maps),
++                    subtitle =
++                        stringResource(
++                            if (moduleMapsState == IManagerService.MODULE_MAPS_UNAVAILABLE)
++                                R.string.module_maps_unavailable
++                            else R.string.module_maps_summary
++                        ),
++                    checked = moduleMapsState == IManagerService.MODULE_MAPS_ENABLED,
++                    enabled = daemonAlive && moduleMapsState != IManagerService.MODULE_MAPS_UNAVAILABLE,
++                    onCheckedChange = viewModel::setModuleMapsHidden,
++                )
++            }
+             item {
+                 FrameworkToggle(
+                     title = stringResource(R.string.force_launcher_icons),
+diff --git a/manager/src/main/res/values-zh-rCN/strings.xml b/manager/src/main/res/values-zh-rCN/strings.xml
+index 552bdf4..9a83be1 100644
+--- a/manager/src/main/res/values-zh-rCN/strings.xml
++++ b/manager/src/main/res/values-zh-rCN/strings.xml
+@@ -44,6 +44,9 @@
+     <string name="info_not_injected">未注入</string>
+     <string name="status_notification">状态通知</string>
+     <string name="status_notification_summary">一条常驻通知，用于显示 Vector 正在运行。</string>
++    <string name="module_maps">从进程 maps 中隐藏模块 APK</string>
++    <string name="module_maps_summary">通过 APatch 内核模块过滤作用域应用中的模块 APK 映射，策略变更会在应用下次读取 maps 时生效。</string>
++    <string name="module_maps_unavailable">请先在 APatch 中嵌入或加载 vector-maps.kpm。未加载内核模块时，模块注入仍可正常工作。</string>
+     <string name="home_quarter_title">近期动态</string>
+     <plurals name="home_commit_count">
+         <item quantity="other">%1$d 次提交</item>
+diff --git a/manager/src/main/res/values/strings.xml b/manager/src/main/res/values/strings.xml
+index 5d31853..68594b5 100644
+--- a/manager/src/main/res/values/strings.xml
++++ b/manager/src/main/res/values/strings.xml
+@@ -89,6 +89,9 @@
+     <string name="info_not_injected">Not injected</string>
+     <string name="status_notification">Status notification</string>
+     <string name="status_notification_summary">A persistent notification showing that Vector is running.</string>
++    <string name="module_maps">Hide module APKs from process maps</string>
++    <string name="module_maps_summary">Uses the APatch kernel module to omit injected module APK mappings for apps in scope. Existing processes pick up policy changes on their next maps read.</string>
++    <string name="module_maps_unavailable">Embed or load vector-maps.kpm in APatch to use this feature. Module injection continues without it.</string>
+     <string name="force_launcher_icons">Stop apps hiding their launcher icons</string>
+     <string name="force_launcher_icons_summary">Since Android 10, an app that hides its own launcher icon gets one back that opens its app info page. Turn this off to let it stay hidden — your launcher may not catch up until it restarts. Apps that never had a launcher icon, including most modules, are unaffected.</string>
+     <!-- Home: the community feed -->
+diff --git a/services/manager-service/src/main/aidl/org/matrix/vector/ipc/IManagerService.aidl b/services/manager-service/src/main/aidl/org/matrix/vector/ipc/IManagerService.aidl
+index 5e9224d..c5379d4 100644
+--- a/services/manager-service/src/main/aidl/org/matrix/vector/ipc/IManagerService.aidl
++++ b/services/manager-service/src/main/aidl/org/matrix/vector/ipc/IManagerService.aidl
+@@ -73,7 +73,7 @@ interface IManagerService {
+      * transaction ids follow declaration order, this number is the only thing standing between a
+      * mismatched pair and a call that lands on the wrong method.</p>
+      */
+-    const int PROTOCOL_VERSION = 1;
++    const int PROTOCOL_VERSION = 2;
+ 
+     /**
+      * Which generation of this interface the daemon implements, never below 1.
+@@ -402,6 +402,16 @@ interface IManagerService {
+      */
+     void setVerboseLogEnabled(boolean enabled);
+ 
++    const int MODULE_MAPS_UNAVAILABLE = -1;
++    const int MODULE_MAPS_DISABLED = 0;
++    const int MODULE_MAPS_ENABLED = 1;
++
++    /** Whether the APatch kernel module is loaded and currently filtering module APK mappings. */
++    int getModuleMapsState();
++
++    /** Updates the filter preference and synchronizes all resolved module scopes. */
++    boolean setModuleMapsHidden(boolean hidden);
++
+     // ---- logs -------------------------------------------------------------------------------------
+ 
+     /**
+diff --git a/zygisk/build.gradle.kts b/zygisk/build.gradle.kts
+index eb9b980..8e1bca4 100644
+--- a/zygisk/build.gradle.kts
++++ b/zygisk/build.gradle.kts
+@@ -66,6 +66,30 @@ dependencies {
+     compileOnly(projects.hiddenapi.stubs)
+ }
+ 
++val androidNdkHome =
++    providers
++        .environmentVariable("ANDROID_NDK_HOME")
++        .orElse(
++            providers.environmentVariable("ANDROID_HOME").map {
++                "$it/ndk/${rootProject.extra["androidCompileNdkVersion"]}"
++            }
++        )
++        .orElse(
++            providers.environmentVariable("ANDROID_SDK_ROOT").map {
++                "$it/ndk/${rootProject.extra["androidCompileNdkVersion"]}"
++            }
++        )
++
++val buildModuleMapsKpm =
++    tasks.register<Exec>("buildModuleMapsKpm") {
++        group = "Vector Module Packaging"
++        workingDir = rootProject.file("kpm")
++        environment("ANDROID_NDK_HOME", androidNdkHome)
++        commandLine("make", "all")
++        inputs.files("vector_maps.c", "control.c", "control_protocol.h", "kpm_abi.h", "Makefile")
++        outputs.files("build/vector-maps.kpm", "build/vector-kpmctl")
++    }
++
+ val zipAll = tasks.register("zipAll") { group = "Vector" }
+ 
+ androidComponents {
+@@ -88,6 +112,7 @@ androidComponents {
+                     ":manager:package$variantCapped",
+                     ":daemon:package$variantCapped",
+                     ":dex2oat:externalNativeBuild$variantCapped",
++                    buildModuleMapsKpm,
+                 )
+                 into(tempModuleDir)
+                 from("${rootProject.projectDir}/README.md")
+@@ -157,6 +182,8 @@ androidComponents {
+                     from(dexOutPath)
+                     rename("classes.dex", "vector.dex")
+                 }
++                into("kpm") { from(rootProject.file("kpm/build/vector-maps.kpm")) }
++                into("bin/arm64-v8a") { from(rootProject.file("kpm/build/vector-kpmctl")) }
+                 val injected = objects.newInstance<Injected>(tempModuleDir.get().asFile.path)
+                 doLast {
+                     injected.factory.fileTree().from(injected.moduleDir).visit {
+diff --git a/zygisk/module/customize.sh b/zygisk/module/customize.sh
+index 049ca7b..03a7427 100644
+--- a/zygisk/module/customize.sh
++++ b/zygisk/module/customize.sh
+@@ -86,6 +86,12 @@ for file in module.prop action.sh service.sh uninstall.sh sepolicy.rule framewor
+     extract "$ZIPFILE" "$file" "$MODPATH"
+ done
+ 
++if [ "$ARCH" = "arm64" ]; then
++    ui_print "- Extracting APatch kernel module and control tool"
++    extract "$ZIPFILE" "kpm/vector-maps.kpm" "$MODPATH"
++    extract "$ZIPFILE" "bin/arm64-v8a/vector-kpmctl" "$MODPATH"
++fi
++
+ ui_print "- Extracting Zygisk libraries"
+ mkdir -p "$MODPATH/zygisk"
+ 
+@@ -133,6 +139,7 @@ set_perm_recursive "$MODPATH" 0 0 0755 0644
+ 
+ set_perm "$MODPATH/daemon" 0 0 0744
+ set_perm "$MODPATH/cli" 0 0 0744
++[ -f "$MODPATH/bin/arm64-v8a/vector-kpmctl" ] && set_perm "$MODPATH/bin/arm64-v8a/vector-kpmctl" 0 0 0755
+ 
+ if [ "$(grep_prop ro.maple.enable)" = "1" ]; then
+     ui_print "- Add ro.maple.enable=0"
+diff --git a/zygisk/module/uninstall.sh b/zygisk/module/uninstall.sh
+index 2b72940..7c597a3 100644
+--- a/zygisk/module/uninstall.sh
++++ b/zygisk/module/uninstall.sh
+@@ -1 +1,3 @@
++MODDIR="${0%/*}"
++[ -x "$MODDIR/bin/arm64-v8a/vector-kpmctl" ] && "$MODDIR/bin/arm64-v8a/vector-kpmctl" disable
+ rm -rf /data/adb/lspd
+diff --git a/daemon/src/main/jni/module_maps.cpp b/daemon/src/main/jni/module_maps.cpp
+new file mode 100644
+index 0000000..a6c5191
+--- /dev/null
++++ b/daemon/src/main/jni/module_maps.cpp
+@@ -0,0 +1,31 @@
++#include <errno.h>
++#include <jni.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++
++#include "control_protocol.h"
++
++namespace {
++
++jint control(JNIEnv *env, jint command, jstring policy) {
++    const char *payload = nullptr;
++    if (policy != nullptr) {
++        payload = env->GetStringUTFChars(policy, nullptr);
++        if (payload == nullptr) return -ENOMEM;
++    }
++
++    errno = 0;
++    long result = syscall(SYS_prctl, VECTOR_MAPS_PRCTL, VECTOR_MAPS_MAGIC, command, payload,
++                          VECTOR_MAPS_TAIL);
++    int error = errno;
++    if (payload != nullptr) env->ReleaseStringUTFChars(policy, payload);
++    return result < 0 ? -error : static_cast<jint>(result);
++}
++
++}  // namespace
++
++extern "C" JNIEXPORT jint JNICALL
++Java_org_matrix_vector_daemon_data_ModuleMapsController_control(JNIEnv *env, jobject,
++                                                                 jint command, jstring policy) {
++    return control(env, command, policy);
++}
+diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ModuleMapsController.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ModuleMapsController.kt
+new file mode 100644
+index 0000000..d9bd1cf
+--- /dev/null
++++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/data/ModuleMapsController.kt
+@@ -0,0 +1,80 @@
++package org.matrix.vector.daemon.data
++
++import android.util.Log
++import org.matrix.vector.ipc.LoadedModule
++
++private const val TAG = "VectorModuleMaps"
++
++object ModuleMapsController {
++  const val STATE_UNAVAILABLE = -1
++  const val STATE_DISABLED = 0
++  const val STATE_ENABLED = 1
++
++  private const val PRCTL_SYNC = 1
++  private const val PRCTL_STATUS = 2
++  private const val STATUS_MAGIC = 0x564d0000
++  private const val STATUS_MASK = 0xffff0000.toInt()
++  private const val STATUS_ENABLED = 0x00008000
++  private const val MAX_RULES = 256
++  private const val MAX_POLICY_BYTES = 131072
++  private const val MAX_PATH_BYTES = 511
++
++  @Volatile private var lastSyncError = 0
++
++  @Synchronized private external fun control(command: Int, policy: String?): Int
++
++  fun status(): Int {
++    val result = control(PRCTL_STATUS, null)
++    if (result < 0 || result and STATUS_MASK != STATUS_MAGIC) return STATE_UNAVAILABLE
++    return if (result and STATUS_ENABLED != 0) STATE_ENABLED else STATE_DISABLED
++  }
++
++  fun sync(scopes: Map<ProcessScope, List<LoadedModule>>): Boolean {
++    val payload = policyPayload(scopes) ?: return false
++    val result = control(PRCTL_SYNC, payload)
++    if (result == 0) {
++      lastSyncError = 0
++      return true
++    }
++    if (result != lastSyncError) {
++      Log.w(TAG, "Kernel maps policy sync failed: $result")
++      lastSyncError = result
++    }
++    return false
++  }
++
++  private fun policyPayload(scopes: Map<ProcessScope, List<LoadedModule>>): String? {
++    if (!PreferenceStore.isModuleMapsHidden()) return "VM1 0\n"
++
++    val rules =
++        scopes.entries
++            .flatMap { (scope, modules) ->
++              modules.map { module ->
++                Triple(scope.uid, scope.processName.takeLast(15), module.apkPath)
++              }
++            }
++            .distinct()
++    if (rules.size > MAX_RULES) {
++      Log.w(TAG, "Too many module maps rules: ${rules.size}")
++      return null
++    }
++
++    val payload = StringBuilder("VM1 1\n")
++    rules.forEach { (uid, processName, path) ->
++      if (
++          path.isNullOrEmpty() ||
++              path.toByteArray().size > MAX_PATH_BYTES ||
++              path.any { it == '\t' || it == '\n' || it == '\r' }
++      ) {
++        Log.w(TAG, "Invalid module APK path in maps policy")
++        return null
++      }
++      payload.append(uid).append('\t').append(processName).append('\t').append(path).append('\n')
++    }
++    if (payload.toString().toByteArray().size > MAX_POLICY_BYTES) {
++      Log.w(TAG, "Module maps policy is too large")
++      return null
++    }
++    return payload.toString()
++  }
++}
+diff --git a/kpm/Makefile b/kpm/Makefile
+new file mode 100644
+index 0000000..adf76a0
+--- /dev/null
++++ b/kpm/Makefile
+@@ -0,0 +1,41 @@
++ANDROID_NDK_HOME ?= $(error ANDROID_NDK_HOME is required)
++HOST_TAG ?= $(if $(filter Darwin,$(shell uname -s)),darwin-x86_64,linux-x86_64)
++LLVM_BIN := $(ANDROID_NDK_HOME)/toolchains/llvm/prebuilt/$(HOST_TAG)/bin
++CLANG := $(LLVM_BIN)/clang
++LD_LLD := $(LLVM_BIN)/ld.lld
++BUILD_DIR := build
++
++KPM := $(BUILD_DIR)/vector-maps.kpm
++INIT_ONLY_KPM := $(BUILD_DIR)/vector-maps-init-only.kpm
++CONTROL := $(BUILD_DIR)/vector-kpmctl
++
++KPM_CFLAGS := --target=aarch64-none-elf -O2 -ffreestanding -fno-builtin \
++	-fno-stack-protector -fno-pic -fno-pie -fno-common -mgeneral-regs-only -ffixed-x18 \
++	-fno-unwind-tables -fno-asynchronous-unwind-tables -Wall -Wextra -Werror
++CONTROL_CFLAGS := --target=aarch64-linux-android21 -O2 -fPIE -Wall -Wextra -Werror
++
++.PHONY: all init-only clean
++all: $(KPM) $(CONTROL)
++
++init-only: $(INIT_ONLY_KPM)
++
++$(BUILD_DIR):
++	mkdir -p $@
++
++$(BUILD_DIR)/vector_maps.o: vector_maps.c kpm_abi.h control_protocol.h | $(BUILD_DIR)
++	$(CLANG) $(KPM_CFLAGS) -c -o $@ $<
++
++$(KPM): $(BUILD_DIR)/vector_maps.o
++	$(LD_LLD) -r -o $@ $^
++
++$(BUILD_DIR)/vector_maps_init_only.o: vector_maps.c kpm_abi.h control_protocol.h | $(BUILD_DIR)
++	$(CLANG) $(KPM_CFLAGS) -DVECTOR_MAPS_INIT_ONLY -c -o $@ $<
++
++$(INIT_ONLY_KPM): $(BUILD_DIR)/vector_maps_init_only.o
++	$(LD_LLD) -r -o $@ $^
++
++$(CONTROL): control.c control_protocol.h | $(BUILD_DIR)
++	$(CLANG) $(CONTROL_CFLAGS) -pie -o $@ control.c
++
++clean:
++	rm -rf $(BUILD_DIR)
+diff --git a/kpm/control.c b/kpm/control.c
+new file mode 100644
+index 0000000..7f7f9d6
+--- /dev/null
++++ b/kpm/control.c
+@@ -0,0 +1,80 @@
++#include <errno.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++
++#include "control_protocol.h"
++
++static long control(unsigned long command, const char *payload) {
++  errno = 0;
++  long result = syscall(SYS_prctl, VECTOR_MAPS_PRCTL, VECTOR_MAPS_MAGIC, command,
++                        payload, VECTOR_MAPS_TAIL);
++  return result < 0 ? -errno : result;
++}
++
++static int sync_file(const char *name) {
++  FILE *file = fopen(name, "r");
++  char *payload;
++  size_t size;
++  int result;
++
++  if (!file) {
++    perror("fopen");
++    return 2;
++  }
++  payload = calloc(1, VECTOR_MAPS_POLICY_MAX_BYTES + 1);
++  if (!payload) {
++    fclose(file);
++    return 2;
++  }
++  size = fread(payload, 1, VECTOR_MAPS_POLICY_MAX_BYTES, file);
++  if (ferror(file) || size == VECTOR_MAPS_POLICY_MAX_BYTES) {
++    fclose(file);
++    free(payload);
++    return 2;
++  }
++  fclose(file);
++  result = (int)control(VECTOR_MAPS_COMMAND_SYNC, payload);
++  free(payload);
++  if (result < 0) {
++    errno = -result;
++    perror("sync");
++    return 2;
++  }
++  return 0;
++}
++
++int main(int argc, char **argv) {
++  long result;
++  if (argc == 2 && strcmp(argv[1], "status") == 0) {
++    result = control(VECTOR_MAPS_COMMAND_STATUS, 0);
++    if (result < 0) {
++      errno = (int)-result;
++      perror("status");
++      return 2;
++    }
++    if ((result & VECTOR_MAPS_STATUS_MASK) != VECTOR_MAPS_STATUS_MAGIC) {
++      fprintf(stderr, "unexpected status: 0x%lx\n", result);
++      return 2;
++    }
++    printf("enabled=%d rules=%ld\n",
++           (result & VECTOR_MAPS_STATUS_ENABLED) != 0,
++           result & VECTOR_MAPS_STATUS_COUNT_MASK);
++    return 0;
++  }
++  if (argc == 2 && strcmp(argv[1], "disable") == 0) {
++    result = control(VECTOR_MAPS_COMMAND_SYNC, VECTOR_MAPS_POLICY_HEADER_DISABLED);
++    if (result < 0) {
++      errno = (int)-result;
++      perror("disable");
++      return 2;
++    }
++    return 0;
++  }
++  if (argc == 3 && strcmp(argv[1], "sync") == 0) return sync_file(argv[2]);
++
++  fprintf(stderr, "usage: %s status | disable | sync <policy-file>\n", argv[0]);
++  return 64;
++}
+diff --git a/kpm/control_protocol.h b/kpm/control_protocol.h
+new file mode 100644
+index 0000000..3bb5b78
+--- /dev/null
++++ b/kpm/control_protocol.h
+@@ -0,0 +1,20 @@
++#ifndef VECTOR_MAPS_CONTROL_PROTOCOL_H
++#define VECTOR_MAPS_CONTROL_PROTOCOL_H
++
++#define VECTOR_MAPS_PRCTL 0x564d4150
++#define VECTOR_MAPS_MAGIC 0x4b504d31
++#define VECTOR_MAPS_TAIL 0x4d415053
++
++#define VECTOR_MAPS_COMMAND_SYNC 1
++#define VECTOR_MAPS_COMMAND_STATUS 2
++
++#define VECTOR_MAPS_STATUS_MAGIC 0x564d0000
++#define VECTOR_MAPS_STATUS_MASK 0xffff0000
++#define VECTOR_MAPS_STATUS_ENABLED 0x00008000
++#define VECTOR_MAPS_STATUS_COUNT_MASK 0x00007fff
++
++#define VECTOR_MAPS_POLICY_HEADER_ENABLED "VM1 1\n"
++#define VECTOR_MAPS_POLICY_HEADER_DISABLED "VM1 0\n"
++#define VECTOR_MAPS_POLICY_MAX_BYTES 131072
++
++#endif
+diff --git a/kpm/kpm_abi.h b/kpm/kpm_abi.h
+new file mode 100644
+index 0000000..91b0013
+--- /dev/null
++++ b/kpm/kpm_abi.h
+@@ -0,0 +1,84 @@
++#ifndef VECTOR_KPM_ABI_H
++#define VECTOR_KPM_ABI_H
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++typedef uint32_t uid_t;
++
++#define __user
++
++#define KPM_INFO(name, info, limit)                                             \
++  _Static_assert(sizeof(info) <= limit, "Info string too long");               \
++  static const char __kpm_info_##name[] __attribute__((__used__))               \
++      __attribute__((section(".kpm.info"), unused, aligned(1))) = #name "=" info
++
++#define KPM_NAME(x) KPM_INFO(name, x, 32)
++#define KPM_VERSION(x) KPM_INFO(version, x, 32)
++#define KPM_LICENSE(x) KPM_INFO(license, x, 32)
++#define KPM_AUTHOR(x) KPM_INFO(author, x, 32)
++#define KPM_DESCRIPTION(x) KPM_INFO(description, x, 512)
++
++typedef long (*mod_initcall_t)(const char *args, const char *event, void *reserved);
++typedef long (*mod_exitcall_t)(void *reserved);
++
++#define KPM_INIT(fn)                                                            \
++  static mod_initcall_t __kpm_initcall_##fn __attribute__((__used__))           \
++      __attribute__((__section__(".kpm.init"))) = fn
++#define KPM_EXIT(fn)                                                            \
++  static mod_exitcall_t __kpm_exitcall_##fn __attribute__((__used__))           \
++      __attribute__((__section__(".kpm.exit"))) = fn
++
++typedef struct {
++  uint64_t data[8];
++} hook_local_t;
++
++typedef struct {
++  void *chain;
++  int skip_origin;
++  hook_local_t local;
++  uint64_t ret;
++  union {
++    uint64_t args[12];
++    struct {
++      uint64_t arg0;
++      uint64_t arg1;
++      uint64_t arg2;
++      uint64_t arg3;
++      uint64_t arg4;
++      uint64_t arg5;
++      uint64_t arg6;
++      uint64_t arg7;
++      uint64_t arg8;
++      uint64_t arg9;
++      uint64_t arg10;
++      uint64_t arg11;
++    };
++  };
++} hook_fargs_t __attribute__((aligned(8)));
++
++typedef hook_fargs_t hook_fargs2_t;
++typedef hook_fargs_t hook_fargs5_t;
++
++extern uint32_t kver;
++extern int has_syscall_wrapper;
++
++struct pt_regs {
++  uint64_t regs[31];
++  uint64_t sp;
++  uint64_t pc;
++  uint64_t pstate;
++};
++
++extern unsigned long (*kallsyms_lookup_name)(const char *name);
++void fp_hook(uintptr_t fp_addr, void *replace, void **backup);
++void fp_unhook(uintptr_t fp_addr, void *backup);
++int hook_wrap(void *func, int32_t argno, void *before, void *after, void *udata);
++void hook_unwrap_remove(void *func, void *before, void *after, int remove);
++
++long compat_strncpy_from_user(char *dest, const char __user *src, long count);
++uid_t current_uid(void);
++extern int (*printk)(const char *fmt, ...);
++
++#endif
+diff --git a/kpm/vector_maps.c b/kpm/vector_maps.c
+new file mode 100644
+index 0000000..8efefff
+--- /dev/null
++++ b/kpm/vector_maps.c
+@@ -0,0 +1,515 @@
++#include "control_protocol.h"
++#include "kpm_abi.h"
++
++KPM_NAME("vector-module-maps");
++KPM_VERSION("1.0.0");
++KPM_LICENSE("GPL v2");
++KPM_AUTHOR("blueVisionary");
++KPM_DESCRIPTION("Hide configured module APK mappings in proc maps");
++
++#define PATH_BUFFER_SIZE 4096
++#define MAX_RULES 256
++#define MAX_COMM_LEN 15
++#define MAX_PATH_LEN 511
++
++#define EINVAL 22
++#define ENOMEM 12
++#define ENODEV 19
++#define E2BIG 7
++#define EPERM 1
++
++struct map_rule {
++  uint32_t uid;
++  char comm[MAX_COMM_LEN + 1];
++  char path[MAX_PATH_LEN + 1];
++};
++
++struct map_policy {
++  uint32_t enabled;
++  uint32_t count;
++  struct map_rule rules[];
++};
++
++struct cred;
++struct file;
++struct seq_file;
++struct task_struct;
++struct vm_area_struct;
++
++static char *(*kp_d_path)(const void *path, char *buf, int buflen);
++static struct vm_area_struct *(*kp_get_data_vma)(void *v);
++static void *(*kp_vmalloc_fn)(unsigned long size);
++static void (*kp_vfree_fn)(const void *address);
++
++static void *kp_vmalloc(unsigned long size) { return kp_vmalloc_fn(size); }
++static void kp_vfree(const void *address) { kp_vfree_fn(address); }
++
++static void *vm_memcpy(void *dest, const void *src, size_t n) {
++  size_t i;
++  for (i = 0; i < n; ++i) ((char *)dest)[i] = ((const char *)src)[i];
++  return dest;
++}
++
++static void *vm_memset(void *dest, int value, size_t n) {
++  size_t i;
++  for (i = 0; i < n; ++i) ((char *)dest)[i] = (char)value;
++  return dest;
++}
++
++static size_t vm_strlen(const char *text) {
++  const char *end = text;
++  while (*end) ++end;
++  return (size_t)(end - text);
++}
++
++static int vm_strcmp(const char *left, const char *right) {
++  while (*left && *left == *right) {
++    ++left;
++    ++right;
++  }
++  return (int)(unsigned char)*left - (int)(unsigned char)*right;
++}
++
++static int vm_strncmp(const char *left, const char *right, size_t n) {
++  size_t i;
++  for (i = 0; i < n; ++i) {
++    int difference = (int)(unsigned char)left[i] - (int)(unsigned char)right[i];
++    if (difference || !left[i] || !right[i]) return difference;
++  }
++  return 0;
++}
++
++static uintptr_t maps_show_address;
++static void *prctl_address;
++static long seq_private_offset = -1;
++static long maps_task_offset = -1;
++static long vma_file_offset = -1;
++static long file_path_offset = -1;
++static long task_real_cred_offset = -1;
++static long task_comm_offset = -1;
++static long cred_uid_offset = -1;
++
++static struct map_policy *volatile policy;
++static volatile uint32_t policy_sequence;
++static volatile uint32_t policy_readers;
++static uint32_t control_hook_installed;
++static uint32_t maps_hook_installed;
++
++static struct map_policy *policy_read_begin(void) {
++  uint32_t sequence;
++  for (;;) {
++    sequence = policy_sequence;
++    if (sequence & 1) continue;
++    __sync_add_and_fetch(&policy_readers, 1);
++    __sync_synchronize();
++    if (sequence == policy_sequence) break;
++    __sync_sub_and_fetch(&policy_readers, 1);
++  }
++  return policy;
++}
++
++static void policy_read_end(void) {
++  __sync_synchronize();
++  __sync_sub_and_fetch(&policy_readers, 1);
++}
++
++static void policy_wait_and_free(struct map_policy *previous) {
++  while (policy_readers) {
++  }
++  if (previous) kp_vfree(previous);
++}
++
++static int valid_pointer_offset(long offset) {
++  return offset >= 0 && offset <= 4096 && (offset & 7) == 0;
++}
++
++static int resolve_layout(void) {
++  seq_private_offset = 128;
++  maps_task_offset = 8;
++  file_path_offset = 16;
++  if (kver == ((5U << 16) | (15U << 8) | 167U)) {
++    vma_file_offset = 160;
++  } else {
++    return -ENODEV;
++  }
++  task_real_cred_offset = 1936;
++  task_comm_offset = 1960;
++  cred_uid_offset = 4;
++
++  if (!valid_pointer_offset(seq_private_offset) ||
++      !valid_pointer_offset(maps_task_offset) ||
++      !valid_pointer_offset(vma_file_offset) ||
++      !valid_pointer_offset(file_path_offset) ||
++      !valid_pointer_offset(task_real_cred_offset) ||
++      task_comm_offset < 0 || task_comm_offset > 4096 ||
++      cred_uid_offset < 0 || cred_uid_offset > 4096 ||
++      (cred_uid_offset & 3) != 0) {
++    return -ENODEV;
++  }
++  return 0;
++}
++
++static void *resolve_symbol(const char *name) {
++  return (void *)kallsyms_lookup_name(name);
++}
++
++static int resolve_functions(void) {
++  kp_d_path = resolve_symbol("d_path");
++  kp_get_data_vma = resolve_symbol("get_data_vma");
++  kp_vmalloc_fn = resolve_symbol("vmalloc");
++  kp_vfree_fn = resolve_symbol("vfree");
++  maps_show_address = (uintptr_t)resolve_symbol("proc_pid_maps_op") + 24;
++  prctl_address = resolve_symbol("__arm64_sys_prctl");
++
++  return kp_d_path && kp_get_data_vma && kp_vmalloc_fn &&
++                 kp_vfree_fn && maps_show_address > 24 && prctl_address
++             ? 0
++             : -ENODEV;
++}
++
++static void task_identity(struct task_struct *task, uint32_t *uid, char comm[16]) {
++  const void *cred = *(void **)((char *)task + task_real_cred_offset);
++  *uid = cred ? *(uint32_t *)((const char *)cred + cred_uid_offset) : 0;
++
++  vm_memcpy(comm, (char *)task + task_comm_offset, MAX_COMM_LEN);
++  comm[MAX_COMM_LEN] = '\0';
++}
++
++static int rule_matches_task(const struct map_rule *rule, uint32_t uid,
++                             const char comm[16]) {
++  return rule->uid == uid && vm_strcmp(rule->comm, comm) == 0;
++}
++
++static int (*original_show_map)(struct seq_file *m, void *v);
++
++static bool should_hide_mapping(struct seq_file *m, struct vm_area_struct *vma) {
++  struct task_struct *task;
++  struct file *file;
++  struct map_policy *snapshot;
++  char comm[16];
++  uint32_t uid;
++  uint32_t i;
++  bool targeted = false;
++  bool hide = false;
++  char *buffer;
++  char *path;
++
++  if (!m || !vma) return false;
++  snapshot = policy_read_begin();
++  targeted = snapshot && snapshot->enabled && snapshot->count > 0;
++  policy_read_end();
++  if (!targeted) return false;
++  targeted = false;
++
++  {
++    void *maps_private = *(void **)((char *)m + seq_private_offset);
++    if (!maps_private) return false;
++    task = *(struct task_struct **)((char *)maps_private + maps_task_offset);
++  }
++  if (!task) return false;
++  task_identity(task, &uid, comm);
++
++  snapshot = policy_read_begin();
++  if (snapshot && snapshot->enabled) {
++    for (i = 0; i < snapshot->count; ++i) {
++      if (rule_matches_task(&snapshot->rules[i], uid, comm)) {
++        targeted = true;
++        break;
++      }
++    }
++  }
++  policy_read_end();
++  if (!targeted) return false;
++
++  file = *(struct file **)((char *)vma + vma_file_offset);
++  if (!file) return false;
++
++  buffer = kp_vmalloc(PATH_BUFFER_SIZE);
++  if (!buffer) return false;
++  path = kp_d_path((char *)file + file_path_offset, buffer, PATH_BUFFER_SIZE);
++  if ((unsigned long)path >= (unsigned long)-4095L) goto out;
++
++  snapshot = policy_read_begin();
++  if (snapshot && snapshot->enabled) {
++    for (i = 0; i < snapshot->count; ++i) {
++      const struct map_rule *rule = &snapshot->rules[i];
++      if (rule_matches_task(rule, uid, comm) && vm_strcmp(rule->path, path) == 0) {
++        hide = true;
++        break;
++      }
++    }
++  }
++  policy_read_end();
++
++out:
++  kp_vfree(buffer);
++  return hide;
++}
++
++static int replacement_show_map(struct seq_file *m, void *v) {
++#ifdef VECTOR_MAPS_FORWARD_ONLY
++  (void)should_hide_mapping;
++  return original_show_map(m, v);
++#else
++  if (should_hide_mapping(m, kp_get_data_vma(v))) return 0;
++  return original_show_map(m, v);
++#endif
++}
++
++static int parse_uid(const char *text, uint32_t *uid) {
++  uint64_t value = 0;
++  const char *p = text;
++  if (!*p) return -EINVAL;
++  while (*p) {
++    if (*p < '0' || *p > '9') return -EINVAL;
++    value = value * 10 + (uint32_t)(*p - '0');
++    if (value > 0x7fffffff) return -EINVAL;
++    ++p;
++  }
++  *uid = (uint32_t)value;
++  return 0;
++}
++
++static int count_records(const char *text, uint32_t *count) {
++  uint32_t records = 0;
++  const char *p = text;
++  while (*p) {
++    if (*p == '\n') ++records;
++    ++p;
++  }
++  if (records > MAX_RULES) return -E2BIG;
++  *count = records;
++  return 0;
++}
++
++static int parse_policy(char *text, struct map_policy **result) {
++  uint32_t enabled;
++  uint32_t count = 0;
++  uint32_t index = 0;
++  char *cursor;
++  struct map_policy *parsed;
++  int error;
++
++  if (vm_strncmp(text, VECTOR_MAPS_POLICY_HEADER_ENABLED,
++              sizeof(VECTOR_MAPS_POLICY_HEADER_ENABLED) - 1) == 0) {
++    enabled = 1;
++  } else if (vm_strncmp(text, VECTOR_MAPS_POLICY_HEADER_DISABLED,
++                     sizeof(VECTOR_MAPS_POLICY_HEADER_DISABLED) - 1) == 0) {
++    enabled = 0;
++  } else {
++    return -EINVAL;
++  }
++
++  cursor = text + sizeof(VECTOR_MAPS_POLICY_HEADER_ENABLED) - 1;
++  if (enabled && (error = count_records(cursor, &count))) return error;
++  parsed = kp_vmalloc(sizeof(*parsed) + count * sizeof(struct map_rule));
++  if (!parsed) return -ENOMEM;
++  vm_memset(parsed, 0, sizeof(*parsed) + count * sizeof(struct map_rule));
++  parsed->enabled = enabled;
++
++  while (enabled && *cursor) {
++    char *line = cursor;
++    char *uid_end;
++    char *comm_end;
++    char *line_end;
++    char *path;
++    size_t comm_len;
++    size_t path_len;
++    struct map_rule *rule;
++
++    while (*cursor && *cursor != '\n') ++cursor;
++    if (*cursor == '\n') *cursor++ = '\0';
++    if (!*line) continue;
++    if (index >= count) {
++      error = -EINVAL;
++      goto fail;
++    }
++
++    uid_end = line;
++    while (*uid_end && *uid_end != '\t') ++uid_end;
++    if (*uid_end != '\t') {
++      error = -EINVAL;
++      goto fail;
++    }
++    *uid_end++ = '\0';
++    comm_end = uid_end;
++    while (*comm_end && *comm_end != '\t') ++comm_end;
++    if (*comm_end != '\t') {
++      error = -EINVAL;
++      goto fail;
++    }
++    *comm_end++ = '\0';
++    path = comm_end;
++    for (line_end = path; *line_end; ++line_end) {
++      if (*line_end == '\t') {
++        error = -EINVAL;
++        goto fail;
++      }
++    }
++
++    comm_len = vm_strlen(uid_end);
++    path_len = vm_strlen(path);
++    if (comm_len == 0 || comm_len > MAX_COMM_LEN || path_len == 0 ||
++        path_len > MAX_PATH_LEN || path[0] != '/') {
++      error = -EINVAL;
++      goto fail;
++    }
++
++    rule = &parsed->rules[index++];
++    if ((error = parse_uid(line, &rule->uid))) goto fail;
++    vm_memcpy(rule->comm, uid_end, comm_len + 1);
++    vm_memcpy(rule->path, path, path_len + 1);
++  }
++
++  if (index != count) {
++    error = -EINVAL;
++    goto fail;
++  }
++  parsed->count = count;
++  *result = parsed;
++  return 0;
++
++fail:
++  kp_vfree(parsed);
++  return error;
++}
++
++static long sync_policy(const char __user *user_text) {
++  char *text;
++  struct map_policy *next = 0;
++  struct map_policy *previous;
++  long length;
++  long error;
++
++  text = kp_vmalloc(VECTOR_MAPS_POLICY_MAX_BYTES);
++  if (!text) return -ENOMEM;
++  length = compat_strncpy_from_user(text, user_text, VECTOR_MAPS_POLICY_MAX_BYTES);
++  if (length < 0 || length >= VECTOR_MAPS_POLICY_MAX_BYTES) {
++    error = length < 0 ? length : -E2BIG;
++    goto out;
++  }
++  text[VECTOR_MAPS_POLICY_MAX_BYTES - 1] = '\0';
++  error = parse_policy(text, &next);
++  if (error) goto out;
++
++  if (next->enabled && !maps_hook_installed) {
++    original_show_map = 0;
++    fp_hook(maps_show_address, replacement_show_map, (void **)&original_show_map);
++    if (!original_show_map) {
++      kp_vfree(next);
++      error = -ENODEV;
++      goto out;
++    }
++    maps_hook_installed = 1;
++  }
++
++  __sync_add_and_fetch(&policy_sequence, 1);
++  __sync_synchronize();
++  previous = policy;
++  policy = next;
++  __sync_synchronize();
++  __sync_add_and_fetch(&policy_sequence, 1);
++  policy_wait_and_free(previous);
++
++out:
++  kp_vfree(text);
++  return error;
++}
++
++static long status(void) {
++  struct map_policy *snapshot;
++  uint32_t state = VECTOR_MAPS_STATUS_MAGIC;
++  snapshot = policy_read_begin();
++  if (snapshot && snapshot->enabled) {
++    state |= VECTOR_MAPS_STATUS_ENABLED;
++    state |= snapshot->count & VECTOR_MAPS_STATUS_COUNT_MASK;
++  }
++  policy_read_end();
++  return state;
++}
++
++static uint64_t prctl_arg(hook_fargs5_t *args, int index) {
++  if (has_syscall_wrapper) {
++    return ((struct pt_regs *)args->args[0])->regs[index];
++  }
++  return args->args[index];
++}
++
++static void before_prctl(hook_fargs5_t *args, void *udata) {
++  (void)udata;
++  uint64_t payload;
++  long result;
++#ifdef VECTOR_MAPS_DEBUG_CONTROL
++  if (has_syscall_wrapper) {
++    struct pt_regs *regs = (struct pt_regs *)args->args[0];
++    if (regs && (uint32_t)regs->regs[0] == VECTOR_MAPS_PRCTL) {
++      printk("vector maps control: %llx %llx %llx %llx %llx\n", regs->regs[0],
++             regs->regs[1], regs->regs[2], regs->regs[3], regs->regs[4]);
++    }
++  } else if ((uint32_t)args->args[0] == VECTOR_MAPS_PRCTL) {
++    printk("vector maps raw control: %llx %llx %llx %llx %llx\n", args->args[0],
++           args->args[1], args->args[2], args->args[3], args->args[4]);
++  }
++#endif
++  if ((uint32_t)prctl_arg(args, 0) != VECTOR_MAPS_PRCTL ||
++      (uint32_t)prctl_arg(args, 1) != VECTOR_MAPS_MAGIC ||
++      (uint32_t)prctl_arg(args, 4) != VECTOR_MAPS_TAIL) {
++    return;
++  }
++
++  args->skip_origin = 1;
++  if (current_uid() != 0) {
++    args->ret = (uint64_t)(int64_t)-EPERM;
++    return;
++  }
++
++  payload = prctl_arg(args, 3);
++  switch ((uint32_t)prctl_arg(args, 2)) {
++    case VECTOR_MAPS_COMMAND_SYNC:
++      result = payload ? sync_policy((const char __user *)payload) : -EINVAL;
++      break;
++    case VECTOR_MAPS_COMMAND_STATUS:
++      result = status();
++      break;
++    default:
++      result = -EINVAL;
++      break;
++  }
++  args->ret = (uint64_t)(int64_t)result;
++}
++
++static long vector_maps_init(const char *args, const char *event, void *reserved) {
++  (void)args;
++  (void)event;
++  (void)reserved;
++  int error = resolve_functions();
++  if (error) return error;
++  error = resolve_layout();
++  if (error) return error;
++
++#ifdef VECTOR_MAPS_INIT_ONLY
++  (void)before_prctl;
++  printk("vector-module-maps: init only\n");
++#else
++  error = hook_wrap(prctl_address, 1, before_prctl, 0, 0);
++  if (error) return error;
++  control_hook_installed = 1;
++  printk("vector-module-maps: control ready\n");
++#endif
++  return 0;
++}
++
++static long vector_maps_exit(void *reserved) {
++  (void)reserved;
++  struct map_policy *previous;
++
++  if (control_hook_installed) hook_unwrap_remove(prctl_address, before_prctl, 0, 1);
++  if (maps_hook_installed) fp_unhook(maps_show_address, original_show_map);
++  previous = policy;
++  policy = 0;
++  policy_wait_and_free(previous);
++  return 0;
++}
++
++KPM_INIT(vector_maps_init);
++KPM_EXIT(vector_maps_exit);
