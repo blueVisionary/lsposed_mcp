@@ -44,6 +44,8 @@ public final class AgentMain {
     private static final int MAX_EVENTS = 10000;
     private static final String MODULE_PACKAGE = "io.github.dynascope.module";
     private static final String PROBE_PACKAGE = "io.github.lsposedmcp.probe";
+    private static final String VECTOR_KPMCTL = "/data/adb/modules/rtvector/bin/arm64-v8a/vector-kpmctl";
+    private static final File APATCH_KPM = new File("/data/adb/ap/kpm/vector-module-maps/vector-module-maps.kpm");
     private static final File PROBE_RECOVERY = new File(HOME, "probe-recovery.json");
     private static final Object PROBE_LOCK = new Object();
     private static final ThreadPoolExecutor PC_WORKERS = new ThreadPoolExecutor(
@@ -284,6 +286,7 @@ public final class AgentMain {
         result.put("vector", vectorReady);
         result.put("moduleInstalled", moduleInstalled);
         result.put("safeMode", safeMode);
+        putKernelMapsStatus(result);
         boolean ready = !safeMode && vectorReady && moduleInstalled;
         if (ready) {
             try {
@@ -297,6 +300,59 @@ public final class AgentMain {
         result.put("endToEndVerified", result.getBoolean("ready"));
         result.put("droppedEvents", dropped);
         return result;
+    }
+
+    private static String rootImplementation() {
+        if (new File("/data/adb/apd").isFile()) return "apatch";
+        if (new File("/data/adb/magisk").isDirectory() || new File("/data/adb/magisk.db").isFile()) {
+            return "magisk";
+        }
+        if (new File("/data/adb/ksud").exists()) return "kernelsu";
+        return "unknown";
+    }
+
+    static String parseKernelMapsFilter(String output) {
+        if (output == null) return "unavailable";
+        for (String field : output.trim().split("\\s+")) {
+            if ("enabled=1".equals(field)) return "enabled";
+            if ("enabled=0".equals(field)) return "disabled";
+        }
+        return "unavailable";
+    }
+
+    static int parseKernelMapsRules(String output) {
+        if (output == null) return -1;
+        for (String field : output.trim().split("\\s+")) {
+            if (field.startsWith("rules=")) {
+                try {
+                    return Integer.parseInt(field.substring(6));
+                } catch (NumberFormatException ignored) {
+                    return -1;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static void putKernelMapsStatus(JSONObject result) throws Exception {
+        String root = rootImplementation();
+        boolean apatch = "apatch".equals(root);
+        result.put("rootImplementation", root);
+        result.put("kpmInstalled", apatch && APATCH_KPM.isFile());
+        if (!apatch) {
+            result.put("kernelMapsFilter", "unsupported");
+            return;
+        }
+        String output;
+        try {
+            output = commandOutput(VECTOR_KPMCTL, "status");
+        } catch (Exception error) {
+            result.put("kernelMapsFilter", "unavailable");
+            return;
+        }
+        result.put("kernelMapsFilter", parseKernelMapsFilter(output));
+        int rules = parseKernelMapsRules(output);
+        if (rules >= 0) result.put("kernelMapsRules", rules);
     }
 
     private static JSONObject inspectTarget(JSONObject request) throws Exception {

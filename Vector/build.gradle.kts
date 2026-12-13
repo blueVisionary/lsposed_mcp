@@ -20,7 +20,10 @@ plugins {
     alias(libs.plugins.ktfmt)
 }
 
-/** A ValueSource that executes 'git rev-list --count' to get the total commit count. */
+/**
+ * A ValueSource that executes 'git rev-list --count' to get the total commit count, falling back
+ * to the vendored upstream JingMatrix/Vector master count when that ref is absent.
+ */
 abstract class GitCommitCountValueSource : ValueSource<String, ValueSourceParameters.None> {
     @get:Inject abstract val execOperations: ExecOperations
 
@@ -31,16 +34,18 @@ abstract class GitCommitCountValueSource : ValueSource<String, ValueSourceParame
             standardOutput = output
             isIgnoreExitValue = true
         }
-        // Return the count if successful, otherwise a default of "1".
         return if (result.exitValue == 0 && output.toString().isNotBlank()) {
             output.toString().trim()
         } else {
-            "1"
+            "3120"
         }
     }
 }
 
-/** A ValueSource that executes 'git tag' to get the latest version tag. */
+/**
+ * A ValueSource that executes 'git tag' to get the latest version tag, falling back to the latest
+ * upstream JingMatrix/Vector release when no tags exist in the vendored repository.
+ */
 abstract class GitLatestTagValueSource : ValueSource<String, ValueSourceParameters.None> {
     @get:Inject abstract val execOperations: ExecOperations
 
@@ -51,11 +56,10 @@ abstract class GitLatestTagValueSource : ValueSource<String, ValueSourceParamete
             standardOutput = output
             isIgnoreExitValue = true
         }
-        // If successful, parse the first line. Provide a default if no tags are found.
         return if (result.exitValue == 0 && output.toString().isNotBlank()) {
             output.toString().lineSequence().first().removePrefix("v")
         } else {
-            "1.0"
+            "2.2"
         }
     }
 }

@@ -84,7 +84,7 @@ val buildModuleMapsKpm =
     tasks.register<Exec>("buildModuleMapsKpm") {
         group = "Vector Module Packaging"
         workingDir = rootProject.file("kpm")
-        environment("ANDROID_NDK_HOME", androidNdkHome)
+        environment("ANDROID_NDK_HOME", androidNdkHome.get())
         commandLine("make", "all")
         inputs.files("vector_maps.c", "control.c", "control_protocol.h", "kpm_abi.h", "Makefile")
         outputs.files("build/vector-maps.kpm", "build/vector-kpmctl")

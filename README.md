@@ -24,7 +24,7 @@ python3 tools/package_agent.py
 
 定制 Vector 仅支持现代 LSPosed 模块及标准模块入口，保留作用域、Hook、热重载和远程配置能力。传统 Xposed 模块兼容层已移除；框架自身需要的反射与 before/after Hook 已迁移到 Vector 自有实现。JNI 注册采集按规则开启，已发布 native Hook 无法安全撤销时要求重启目标进程。修改范围、验证结果及部署后待测项见 [模块兼容性与按需采集记录](docs/module-compatibility-and-lifecycle.md)。
 
-APatch 设备可使用 `kpm/vector-maps.kpm` 隐藏注入模块的 APK `maps` 记录。Vector ZIP 已包含该 KPM 和 `bin/arm64-v8a/vector-kpmctl`；在 APatch Manager 中选择临时加载，或嵌入 boot 镜像实现开机加载，然后在 Vector Manager 的系统状态页开启「从进程 maps 中隐藏模块 APK」。守护进程会在模块启停和作用域变化后同步进程名、UID 与 APK 完整路径，KPM 只过滤对应进程的 `/proc/<pid>/maps` 输出，不修改实际内存映射。临时加载在重启后失效；卸载 Vector 时控制工具会先关闭过滤。当前实现面向 arm64，并按 Linux 5.15 实测布局编写，其他内核版本需先验证结构兼容性。未加载 KPM 时界面显示不可用，模块注入不受影响。
+APatch 设备可使用 `kpm/vector-maps.kpm` 隐藏注入模块的 APK `maps` 记录。Vector ZIP 已包含该 KPM 和 `bin/arm64-v8a/vector-kpmctl`。安装 Vector 后，在已授权 root 的 APatch 设备上运行 `python3 tools/install_apatch_kpm.py SERIAL` 即可自动校验 APatch、`arm64-v8a` 与内核版本，将 KPM 原子写入 `/data/adb/ap/kpm/vector-module-maps/vector-module-maps.kpm` 并重启验证，之后由 KernelPatch 在每次开机时自动加载；也可在 APatch Manager 中临时加载或嵌入 boot 镜像。脚本输出 JSON，支持 `--check`（只读检查，未启用时退出码为 1）和 `--no-reboot`（仅写入，下次重启生效），便于 AI 自动部署。随后在 Vector Manager 的系统状态页开启「从进程 maps 中隐藏模块 APK」（默认开启）。守护进程会在模块启停和作用域变化后同步进程名、UID 与 APK 完整路径，KPM 只过滤对应进程的 `/proc/<pid>/maps` 输出，不修改实际内存映射。临时加载在重启后失效；卸载 Vector 时控制工具会先关闭过滤。当前实现面向 arm64，已适配 Linux 5.15.167 与 5.10.236（android12-9，偏移取自 kernel/common @ fb24cf99ad97 与该设备 IKCONFIG 的 offsetof 实测）的内核结构偏移，安装脚本会拒绝在其他内核版本上写入或加载。未加载 KPM 时界面显示不可用，模块注入不受影响。
 
 产物位于 `dist/lsposed-mcp-agent.zip`、`android/module/build/outputs/apk/debug/module-debug.apk` 和 `Vector/zygisk/release/` 中的定制 Vector ZIP。将 Agent ZIP 交给 Magisk/APatch 安装，将分析模块 APK 安装到手机，再使用定制 Vector；重启后检查三者状态。Agent 首次启动会在 `/data/adb/runtime_analysis_service/identity.json` 生成设备身份。
 
@@ -60,6 +60,8 @@ LSPOSED_STATE_DB="$HOME/.local/share/lsposed-mcp/state.db" .venv/bin/lsposed-mcp
 ```
 
 MCP Streamable HTTP 地址为 `http://127.0.0.1:8000/mcp`。AI 的 MCP Client 连接该地址，调用 `connect_adb(serial)` 建立手机通道。网络连接前，在 ADB 可用时运行 `python3 tools/provision_tls.py SERIAL`，重启 Agent，并设置脚本输出的 `LSPOSED_CA_CERT`；之后可调用 `connect_network(device_id, host, 28767)`。手机没有 ADB 和网络通道时只能继续执行已提交规则并缓存事件，PC 无法确认手机实时状态。
+
+`probe_device(device_id)` 除 `ready`、`endToEndVerified` 外，还返回 `rootImplementation`、`kpmInstalled`、`kernelMapsFilter`（`enabled`、`disabled`、`unavailable`、`unsupported`）和 `kernelMapsRules`。APatch 设备未加载 KPM 时 `kernelMapsFilter` 为 `unavailable`：`kpmInstalled=false` 表示尚未安装，可运行 `tools/install_apatch_kpm.py` 自动安装；`kpmInstalled=true` 表示已写入 APatch 目录，重启后生效。`ready` 仍只表示 Agent、Vector、模块与 Hook 通路可用，需要 maps 隐藏时应确认 `kernelMapsFilter == "enabled"`。
 
 Claude Code 和 Codex 均应连接同一个长期驻留的 HTTP Server，不要将 `python -m lsposed_mcp.server` 配置为 stdio MCP Server。先按上面的命令启动服务，再分别配置客户端：
 

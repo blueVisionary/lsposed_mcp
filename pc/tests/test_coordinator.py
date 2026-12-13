@@ -70,3 +70,30 @@ def test_probe_uses_canary_budget(tmp_path: Path) -> None:
     coordinator = Coordinator(tmp_path / 'state.db')
     coordinator.clients['phone'] = CanaryAgent()
     assert asyncio.run(coordinator.probe('phone'))['endToEndVerified']
+
+
+def test_probe_exposes_kernel_maps_filter_status(tmp_path: Path) -> None:
+    class KernelMapsAgent:
+        async def call(self, action, payload, timeout=15):
+            assert action == 'probe'
+            return {
+                'ready': True,
+                'endToEndVerified': True,
+                'rootImplementation': 'apatch',
+                'kpmInstalled': False,
+                'kernelMapsFilter': 'unavailable',
+            }
+
+        @property
+        def writer(self):
+            return self
+
+        def is_closing(self):
+            return False
+
+    coordinator = Coordinator(tmp_path / 'state.db')
+    coordinator.clients['phone'] = KernelMapsAgent()
+    result = asyncio.run(coordinator.probe('phone'))
+    assert result['ready'] is True
+    assert result['kpmInstalled'] is False
+    assert result['kernelMapsFilter'] == 'unavailable'

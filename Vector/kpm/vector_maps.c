@@ -127,14 +127,21 @@ static int resolve_layout(void) {
   seq_private_offset = 128;
   maps_task_offset = 8;
   file_path_offset = 16;
+  cred_uid_offset = 4;
   if (kver == ((5U << 16) | (15U << 8) | 167U)) {
+    /* Linux 5.15.167 (GKI) layouts. */
     vma_file_offset = 160;
+    task_real_cred_offset = 1936;
+    task_comm_offset = 1960;
+  } else if (kver == ((5U << 16) | (10U << 8) | 236U)) {
+    /* Linux 5.10.236 android12-9 (GKI) layouts, extracted from
+     * kernel/common @ fb24cf99ad97 with the device's IKCONFIG. */
+    vma_file_offset = 160;
+    task_real_cred_offset = 1912;
+    task_comm_offset = 1936;
   } else {
     return -ENODEV;
   }
-  task_real_cred_offset = 1936;
-  task_comm_offset = 1960;
-  cred_uid_offset = 4;
 
   if (!valid_pointer_offset(seq_private_offset) ||
       !valid_pointer_offset(maps_task_offset) ||

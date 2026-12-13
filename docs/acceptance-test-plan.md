@@ -60,6 +60,7 @@
 | ENV-10 | 安装仅含 `assets/xposed_init` 或 `xposedminversion` 的传统 Xposed 模块，启用并选择测试 App，冷启动 | Manager 与 daemon 均不识别或加载该模块；目标进程无入口日志和 Hook 命中；现代 LSPosed 模块不受影响 |
 | ENV-11 | 分别安装标准 `META-INF/xposed/`、兼容 `META-INF/runtime/`、同时携带两套不同元数据的现代 API 101/102 模块 | Manager 与 daemon 均识别模块；Java/native 入口、属性和固定作用域来自同一套元数据；双路径时标准路径优先；现有分析模块正常加载 |
 | ENV-12 | 在专用测试设备上启用第三方模块并选择 `system_server`，重启设备 | 系统进程按启用状态和作用域加载第三方模块，不按模块包名过滤；记录入口与 Hook 命中证据 |
+| ENV-13 | APatch 设备分别处于未安装 KPM、已安装未重启、已加载启用及非 APatch root；在非受支持内核（5.15.167 或 5.10.236）运行 KPM 安装脚本 | `probe_device` 分别报告 `kernelMapsFilter=unavailable`（`kpmInstalled=false/true`）与 `enabled`（含规则数）或 `unsupported`；缺失 KPM 不伪报已隐藏，也不阻断基础 Hook 预检；安装脚本在内核版本不匹配时拒绝写入 |
 
 ## 规则归属与撤销案例
 

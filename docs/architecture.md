@@ -112,7 +112,7 @@ Agent 由 Magisk/APatch 模块的启动组件拉起，独立监督进程在异�
 
 首次分析、设备重启或组件版本变化后，PC 自动执行两层检查：
 
-1. **静态与连接检查**：连接 Agent，核对身份、协议、root 服务、Magisk/APatch 状态、Vector daemon/CLI、分析模块安装与启用、Android/ABI、本机 socket 和 SELinux 权限。
+1. **静态与连接检查**：连接 Agent，核对身份、协议、root 服务、Magisk/APatch 状态、Vector daemon/CLI、分析模块安装与启用、Android/ABI、本机 socket、SELinux 权限，以及 APatch 内核 maps 过滤模块（KPM）的安装与启用状态（`kpmInstalled`、`kernelMapsFilter`、`kernelMapsRules`）。KPM 未加载只标记 `unavailable`，不阻断不依赖 maps 隐藏的基础 Hook 分析；APatch 设备可通过 `tools/install_apatch_kpm.py` 自动安装并在开机时加载。
 2. **端到端探针**：使用 Agent 交付包内的轻量测试 App，保存模块原有启用状态与作用域，临时加入探针作用域、启动进程、读取探针规则并返回指定 Hook 事件，最后恢复原状态。探针失败也必须执行恢复。该探针只证明探针进程域上的通路可用；目标可能使用不同的 SELinux 域或隔离进程，必须在目标进程中另行确认 socket、注入和 Hook 安装。
 
 若 Agent 与 ADB 均不可达，结果为 `UNREACHABLE_AGENT_STATE_UNKNOWN`，不能推断未安装。预检输出阶段、错误码、证据与建议处理方式；探针失败不得继续宣称设备可直接使用。

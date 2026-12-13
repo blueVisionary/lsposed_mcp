@@ -78,7 +78,7 @@ async def connect_network(device_id: str, host: str, port: int) -> dict[str, Any
 
 @mcp.tool()
 async def probe_device(device_id: str) -> dict[str, Any]:
-    """Run Agent, Vector and module readiness checks before analysis."""
+    """Run Agent, Vector, module and kernel maps-filter readiness checks before analysis."""
     return await coordinator.probe(device_id)
 
 

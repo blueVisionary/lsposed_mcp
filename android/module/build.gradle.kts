@@ -11,6 +11,8 @@ android {
         applicationId = "io.github.dynascope.module"
         minSdk = 27
         targetSdk = 35
+        versionCode = 2
+        versionName = "0.2.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         externalNativeBuild {
             cmake { cppFlags += listOf("-std=c++17", "-fvisibility=hidden") }
