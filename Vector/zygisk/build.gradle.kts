@@ -20,7 +20,7 @@ val injectedPackageUid = rootProject.extra["injectedPackageUid"] as Int
 val defaultManagerPackageName = rootProject.extra["defaultManagerPackageName"] as String
 
 android {
-    namespace = "org.matrix.vector"
+    namespace = "org.matrix.frame"
 
     defaultConfig {
         multiDexEnabled = false

@@ -12,7 +12,7 @@
 
 #include "ipc_bridge.h"
 
-namespace vector::native::module {
+namespace frame::native::module {
 
 // --- Process UID Constants ---
 // Values used to identify special Android processes to avoid injection.
@@ -61,19 +61,19 @@ private:
 };
 
 /**
- * @class VectorModule
- * @brief The core implementation of the Zygisk module for the Vector framework.
+ * @class FrameModule
+ * @brief The core implementation of the Zygisk module for the Frame framework.
  *
  * This class is the main entry point for Zygisk. It inherits from:
  * - zygisk::ModuleBase:      To receive lifecycle callbacks from the Zygisk loader.
- * - vector::native::Context: To gain the core injection capabilities (DEX loading, ART hooking)
+ * - frame::native::Context: To gain the core injection capabilities (DEX loading, ART hooking)
  *                            from the 'native' library.
  *
  * It orchestrates the injection process by deciding which processes to target,
  * using the IPCBridge to fetch the framework from the manager service, and then
  * using the Context base to perform the actual injection.
  */
-class VectorModule : public zygisk::ModuleBase, public vector::native::Context {
+class FrameModule : public zygisk::ModuleBase, public frame::native::Context {
 public:
     void onLoad(zygisk::Api *api, JNIEnv *env) override;
     void preAppSpecialize(zygisk::AppSpecializeArgs *args) override;
@@ -126,8 +126,9 @@ private:
             [](auto symbol) { return ElfSymbolCache::GetArt()->getSymbAddress(symbol); },
         .art_symbol_prefix_resolver =
             [](auto symbol) { return ElfSymbolCache::GetArt()->getSymbPrefixFirstAddress(symbol); },
-        .generated_class_name = "passkey_",
-        .generated_source_name = "Dobby",
+        .generated_class_name = "D",
+        .generated_source_name = "ProGuard",
+        .generated_field_name = "a",
     };
 
     // State managed within the class instance for each forked process.
@@ -136,10 +137,10 @@ private:
 };
 
 // =========================================================================================
-// Implementation of VectorModule
+// Implementation of FrameModule
 // =========================================================================================
 
-void VectorModule::LoadDex(JNIEnv *env, PreloadedDex &&dex) {
+void FrameModule::LoadDex(JNIEnv *env, PreloadedDex &&dex) {
     LOGV("Loading framework DEX into memory (size: {}).", dex.size());
 
     // Get the system ClassLoader. This will be the parent of our new loader.
@@ -197,7 +198,7 @@ void VectorModule::LoadDex(JNIEnv *env, PreloadedDex &&dex) {
     LOGV("Framework ClassLoader created successfully.");
 }
 
-void VectorModule::SetupEntryClass(JNIEnv *env) {
+void FrameModule::SetupEntryClass(JNIEnv *env) {
     if (!inject_class_loader_) {
         LOGE("Cannot setup entry class: ClassLoader is null.");
         return;
@@ -206,7 +207,7 @@ void VectorModule::SetupEntryClass(JNIEnv *env) {
     // Use the obfuscation map from the config to get the real class name.
     const auto &obfs_map = ConfigBridge::GetInstance()->obfuscation_map();
     std::string entry_class_name;
-    entry_class_name = obfs_map.at("org.matrix.vector.core.") + "Main";
+    entry_class_name = obfs_map.at("org.matrix.frame.core.") + "Main";
 
     // We must find the class through our custom ClassLoader.
     auto entry_class = this->FindClassFromLoader(env, inject_class_loader_, entry_class_name);
@@ -220,17 +221,17 @@ void VectorModule::SetupEntryClass(JNIEnv *env) {
     LOGV("Framework entry class '{}' located.", entry_class_name.c_str());
 }
 
-void VectorModule::onLoad(zygisk::Api *api, JNIEnv *env) {
+void FrameModule::onLoad(zygisk::Api *api, JNIEnv *env) {
     this->api_ = api;
     this->env_ = env;
 
     // Create two singlton instances for classes Context and ConfigBridge
     instance_.reset(this);
     ConfigImpl::Init();
-    LOGD("Vector Zygisk module loaded");
+    LOGD("Frame Zygisk module loaded");
 }
 
-void VectorModule::preAppSpecialize(zygisk::AppSpecializeArgs *args) {
+void FrameModule::preAppSpecialize(zygisk::AppSpecializeArgs *args) {
     // Reset state for this new process fork.
     should_inject_ = false;
     is_manager_app_ = false;
@@ -312,7 +313,7 @@ void VectorModule::preAppSpecialize(zygisk::AppSpecializeArgs *args) {
     LOGV("Process '{}' (UID: {}) is marked for injection.", nice_name_str.get(), args->uid);
 }
 
-void VectorModule::postAppSpecialize(const zygisk::AppSpecializeArgs *args) {
+void FrameModule::postAppSpecialize(const zygisk::AppSpecializeArgs *args) {
     if (!should_inject_) {
         SetAllowUnload(true);  // Not a target, allow module to be unloaded.
         return;
@@ -366,7 +367,7 @@ void VectorModule::postAppSpecialize(const zygisk::AppSpecializeArgs *args) {
         JNI_FALSE, JNI_FALSE, args->nice_name, args->app_data_dir, binder.get(), is_manager_app_);
 
     if (entered) {
-        LOGV("Injected Vector framework into '{}'.", nice_name_str.get());
+        LOGV("Injected Frame framework into '{}'.", nice_name_str.get());
     } else {
         LOGE("Framework entry failed in '{}'; runtime hooks are unavailable.",
              nice_name_str.get());
@@ -376,7 +377,7 @@ void VectorModule::postAppSpecialize(const zygisk::AppSpecializeArgs *args) {
     SetAllowUnload(false);
 }
 
-void VectorModule::preServerSpecialize(zygisk::ServerSpecializeArgs *args) {
+void FrameModule::preServerSpecialize(zygisk::ServerSpecializeArgs *args) {
     // The system server is always a target for injection.
     should_inject_ = true;
     LOGI("System server process detected. Marking for injection.");
@@ -385,7 +386,7 @@ void VectorModule::preServerSpecialize(zygisk::ServerSpecializeArgs *args) {
     IPCBridge::GetInstance().Initialize(env_);
 }
 
-void VectorModule::postServerSpecialize(const zygisk::ServerSpecializeArgs *args) {
+void FrameModule::postServerSpecialize(const zygisk::ServerSpecializeArgs *args) {
     if (!should_inject_) {
         SetAllowUnload(true);
         return;
@@ -461,7 +462,7 @@ void VectorModule::postServerSpecialize(const zygisk::ServerSpecializeArgs *args
         is_manager_app_);
 
     if (entered) {
-        LOGI("Injected Vector framework into system_server.");
+        LOGI("Injected Frame framework into system_server.");
     } else {
         LOGE("Framework entry failed in system_server; runtime hooks are unavailable.");
     }
@@ -469,7 +470,7 @@ void VectorModule::postServerSpecialize(const zygisk::ServerSpecializeArgs *args
     SetAllowUnload(false);
 }
 
-void VectorModule::SetAllowUnload(bool unload) {
+void FrameModule::SetAllowUnload(bool unload) {
     if (api_ && unload) {
         LOGD("Allowing Zygisk to unload module library.");
         api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
@@ -485,9 +486,9 @@ void VectorModule::SetAllowUnload(bool unload) {
     }
 }
 
-}  // namespace vector::native::module
+}  // namespace frame::native::module
 
 // =========================================================================================
 // Zygisk Module Registration
 // =========================================================================================
-REGISTER_ZYGISK_MODULE(vector::native::module::VectorModule);
+REGISTER_ZYGISK_MODULE(frame::native::module::FrameModule);

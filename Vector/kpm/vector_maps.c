@@ -485,7 +485,7 @@ static void before_prctl(hook_fargs5_t *args, void *udata) {
   args->ret = (uint64_t)(int64_t)result;
 }
 
-static long vector_maps_init(const char *args, const char *event, void *reserved) {
+static long frame_maps_init(const char *args, const char *event, void *reserved) {
   (void)args;
   (void)event;
   (void)reserved;
@@ -506,7 +506,7 @@ static long vector_maps_init(const char *args, const char *event, void *reserved
   return 0;
 }
 
-static long vector_maps_exit(void *reserved) {
+static long frame_maps_exit(void *reserved) {
   (void)reserved;
   struct map_policy *previous;
 
@@ -518,5 +518,5 @@ static long vector_maps_exit(void *reserved) {
   return 0;
 }
 
-KPM_INIT(vector_maps_init);
-KPM_EXIT(vector_maps_exit);
+KPM_INIT(frame_maps_init);
+KPM_EXIT(frame_maps_exit);

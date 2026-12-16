@@ -12,8 +12,8 @@ android {
         }
     }
 
-    aidlPackagedList += "org/matrix/vector/ipc/LoadedModule.aidl"
-    namespace = "org.matrix.vector.daemonservice"
+    aidlPackagedList += "org/matrix/frame/ipc/LoadedModule.aidl"
+    namespace = "org.matrix.frame.daemonservice"
 }
 
 dependencies {

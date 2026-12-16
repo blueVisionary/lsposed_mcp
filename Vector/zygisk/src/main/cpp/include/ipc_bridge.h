@@ -10,11 +10,11 @@
 // We include the JNI bridge from 'native' to leverage its helper functions.
 #include <jni/jni_bridge.h>
 
-namespace vector::native::module {
+namespace frame::native::module {
 
 /**
  * @class IPCBridge
- * @brief Manages Binder IPC communication with the Vector host service.
+ * @brief Manages Binder IPC communication with the Frame host service.
  *
  * This singleton class is the communication arm of the Zygisk module. Its key responsibilities are:
  * 1. Discovering and connecting to the central host service (the "manager").
@@ -176,4 +176,4 @@ private:
     jmethodID exec_transact_replace_method_id_ = nullptr;
 };
 
-}  // namespace vector::native::module
+}  // namespace frame::native::module

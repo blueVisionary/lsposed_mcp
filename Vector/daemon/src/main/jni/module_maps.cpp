@@ -25,7 +25,7 @@ jint control(JNIEnv *env, jint command, jstring policy) {
 }  // namespace
 
 extern "C" JNIEXPORT jint JNICALL
-Java_org_matrix_vector_daemon_data_ModuleMapsController_control(JNIEnv *env, jobject,
+Java_org_matrix_frame_daemon_data_ModuleMapsController_control(JNIEnv *env, jobject,
                                                                  jint command, jstring policy) {
     return control(env, command, policy);
 }

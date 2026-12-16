@@ -12,7 +12,7 @@
  *
  */
 
-namespace vector::native::jni {
+namespace frame::native::jni {
 
 /**
  * @brief Returns the number of elements in a statically-allocated C-style array.
@@ -37,20 +37,20 @@ template <typename T, size_t N>
  * It reads the obfuscation map to find the correct, potentially obfuscated,
  * package name for the native bridge classes.
  *
- * @return The JNI signature prefix (e.g., "org/matrix/vector/nativebridge/").
+ * @return The JNI signature prefix (e.g., "org/matrix/frame/nativebridge/").
  */
 inline std::string GetNativeBridgeSignature() {
     auto *bridge = ConfigBridge::GetInstance();
     if (bridge) {
         const auto &obfs_map = bridge->obfuscation_map();
         // The key must match what the Java build script places in the map.
-        auto it = obfs_map.find("org.matrix.vector.nativebridge.");
+        auto it = obfs_map.find("org.matrix.frame.nativebridge.");
         if (it != obfs_map.end()) {
             return it->second;
         }
     }
     // Fallback or default value if not found.
-    return "org/matrix/vector/nativebridge/";
+    return "org/matrix/frame/nativebridge/";
 }
 
 /**
@@ -86,13 +86,13 @@ inline bool RegisterNativeMethodsInternal(JNIEnv *env, std::string_view class_na
  * This macro constructs a JNINativeMethod struct, automatically
  * creating the mangled C-style function name that JNI expects.
  *
- * @param className The simple name of the Java class (e.g., "HookBridge").
+ * @param className The simple name of the Java class (e.g., "C").
  * @param functionName The name of the Java method (e.g., "hookMethod").
  * @param signature The JNI signature of the method (e.g., "(I)V").
  */
 #define VECTOR_NATIVE_METHOD(className, functionName, signature)                                   \
     {#functionName, signature,                                                                     \
-     VECTOR_JNI_CAST(void *)(Java_org_matrix_vector_nativebridge_##className##_##functionName)}
+     VECTOR_JNI_CAST(void *)(Java_org_matrix_frame_nativebridge_##className##_##functionName)}
 
 /**
  * @def JNI_START
@@ -109,7 +109,7 @@ inline bool RegisterNativeMethodsInternal(JNIEnv *env, std::string_view class_na
  */
 #define VECTOR_DEF_NATIVE_METHOD(ret, className, functionName, ...)                                \
     extern "C" JNIEXPORT ret JNICALL                                                               \
-        Java_org_matrix_vector_nativebridge_##className##_##functionName(JNI_START, ##__VA_ARGS__)
+        Java_org_matrix_frame_nativebridge_##className##_##functionName(JNI_START, ##__VA_ARGS__)
 
 /**
  * @def REGISTER_VECTOR_NATIVE_METHODS(class_name)
@@ -121,4 +121,4 @@ inline bool RegisterNativeMethodsInternal(JNIEnv *env, std::string_view class_na
     RegisterNativeMethodsInternal(env, GetNativeBridgeSignature() + #class_name, gMethods,         \
                                   ArraySize(gMethods))
 
-}  // namespace vector::native::jni
+}  // namespace frame::native::jni

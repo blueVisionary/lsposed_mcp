@@ -7,12 +7,12 @@
  * @brief Declares the registration functions for all JNI bridge modules.
  */
 
-namespace vector::native::jni {
+namespace frame::native::jni {
 
-/// Registers the JNI methods for the HookBridge.
+/// Registers the JNI methods for C.
 void RegisterHookBridge(JNIEnv *env);
 
 /// Registers the JNI methods for the NativeApiBridge.
 void RegisterNativeApiBridge(JNIEnv *env);
 
-}  // namespace vector::native::jni
+}  // namespace frame::native::jni

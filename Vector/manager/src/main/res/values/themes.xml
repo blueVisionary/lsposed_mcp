@@ -4,7 +4,7 @@
         Minimal theme to disable the legacy Android window decorations.
         All actual styling, dynamic colors, and typography will be handled by Jetpack Compose. 
     -->
-    <style name="Theme.Vector" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+    <style name="Theme.Frame" parent="@android:style/Theme.DeviceDefault.NoActionBar">
         <!-- Tell the system to leave the bars transparent so Compose can draw edge-to-edge -->
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

@@ -13,7 +13,8 @@
 - 现代 LSPosed 模块启动已从传统入口迁入 `VectorModuleManager`；Manager 引导所需的反射和 before/after Hook 使用 `VectorHelpers`、`VectorMethodHook` 与现代 Hook API。项目自有 API 查询和判断函数使用 `getModuleApiVersion`、`isModernApi`，通知资源使用 `module_*` 命名；传统混淆映射与 `XSharedPreferences` 日志标签已删除。标准 `io.github.libxposed.api` ABI 保留，传统模块不会加载。
 - 定制 Vector 的普通进程模块缓存与系统进程模块查询按启用状态、用户安装状态和作用域加载现代模块。Manager 与 daemon 识别标准 `META-INF/xposed/` 和兼容路径 `META-INF/runtime/`，同一 APK 优先使用标准路径的整套元数据；传统 `assets/xposed_init` 不再识别。发布前须验证现代及系统作用域模块的实际加载结果。
 - 定制 Vector 的 Debug 和 Release 默认启用运行时 Dex 混淆；安装包里的原始 Dex 仍保留可识别描述符，运行时是否正确改写须在真机确认。Agent 的 root 模块 ID 与持久化目录已统一改名，并在首次启动时迁移旧状态。Vector 安装模块 ID、注入后的映射、ART/native Hook 状态和本机 IPC 仍是可观察面；不能用静态改名声称不可检测。
-- 根模块 id 已由 `zygisk_vector` 改为 `rtvector`（`module.prop`、`cli` 目录探测、`Dex2OatServer` 的 hook 库路径同步改名），dex2oat bind mount 的挂载源不再携带 `zygisk` 字样；LSPlant 生成类/源名的头文件默认值改为 `Vector_`/`Dobby`，产物中不再有 `LSPHooker_` 字面量。子模块内部改动由 `patches/vector/0002-lsplant-neutral-defaults.patch` 经 `upstream.json` 的 `submodule_patches` 应用。
+- 根模块 id 已由 `zygisk_vector` 改为 `rtvector`（`module.prop`、`cli` 目录探测、`Dex2OatServer` 的 hook 库路径同步改名），dex2oat bind mount 的挂载源不再携带 `zygisk` 字样；LSPlant 生成类/源名已改为 `D`/`ProGuard`，生成字段为 `a`，产物中不再有 `LSPHooker_` 字面量。
+- 2026-12-16：自有 Java/Kotlin/C++ 类、接口、对象和函数统一使用 `Frame` 命名，包名迁移为 `org.matrix.frame`，启动脚本与 JNI 导出同步更新；Java Hook 调用链中的 `VectorNativeHooker`、`VectorChain`、`HookBridge` 分别改为 `A`、`B`、`C` 并同步源文件名、JNI 方法和注册表；调用链子包由 `impl.hooks` 改为 `impl.chain`，`org/matrix/frame/impl/` 已加入运行时 Dex 混淆。非 Keeta 测试 APK `com.example.stackprobe` 与插件 `com.example.stackplugin` 在 `f32d99ee`（Android 15、arm64、APatch）验证正常返回值修改及异常传播；堆栈中 `org.matrix.vector`、旧类名、旧 JNI 方法名、`passkey_`、`Dobby` 以及不区分大小写的 `hook` 关键字均为零命中，实际帧为 `C.f`、`A.b`、`B.a`、`D.proceed(ProGuard)`。验证工程与报告位于 `/Users/leo/workspace/mcp/vector-stack-validation`。
 
 ## 目标进程内可观察的特征
 
@@ -24,7 +25,7 @@
 | native 映射与可执行内存 | Vector 注入成功后 `SetAllowUnload(false)`，因为 ART/JNI 跳板仍指向其库；分析模块加载 `libruntime_channel.so` | 可从目标进程自身的映射、可执行内存和代码页观察；改名不消除映射 |
 | native 动态符号 | 目前用 ELF version script 限制导出；arm64 Debug `libzygisk.so` 仅导出 `zygisk_module_entry`，分析模块仅导出 `JNI_OnLoad` 和 `native_init` | `strip` 不会自动删除 `.dynsym`；须分别审查每个 ABI 的最终产物及运行时加载 |
 | Hook 后的代码与运行时元数据 | `android/module/src/main/cpp/analysis.cpp` 用 Dobby 修改 native 函数入口并 Hook `RegisterNatives`；Vector 的 `InitArtHooker`/`InitHooks` 安装 ART/JNI Hook | 目标可核对函数前导代码、跳板和 ART 方法入口；属于机制性痕迹 |
-| 栈与异常行为 | `Vector/xposed/src/main/kotlin/org/matrix/vector/impl/hooks/` 的 Hook 链和分析模块的 Java 拦截器参与调用 | 栈内容、异常、反射行为和调用时序可能变化；具体可见性取决于 Hook 点 |
+| 栈与异常行为 | `Vector/xposed/src/main/kotlin/org/matrix/frame/impl/chain/` 的 Hook 链和分析模块的 Java 拦截器参与调用 | 栈内容、异常、反射行为和调用时序可能变化；具体可见性取决于 Hook 点 |
 | 线程名与本机 IPC | 分析模块创建 `runtime-send`、`runtime-receive`、`runtime-connect` 线程，连接抽象 socket `runtime_channel_ipc` | 固定名称已去掉项目特征，但同进程线程和 FD 仍可被检查；全局 socket 可被探测 |
 
 ## 设备级与间接特征

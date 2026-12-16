@@ -299,7 +299,7 @@ void StoreWidened(JNIEnv *env, const PrimitiveWrapper &from, char to, jobject va
 
 }  // namespace
 
-namespace vector::native::jni {
+namespace frame::native::jni {
 /**
  * @brief JNI method to install a hook on a given method or constructor.
  * @param hookMethod The java.lang.reflect.Executable to be hooked.
@@ -308,7 +308,7 @@ namespace vector::native::jni {
  * @param callback The Java callback object.
  * @return JNI_TRUE on success, JNI_FALSE on failure.
  */
-VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, hookMethod, jobject hookMethod, jclass hooker,
+VECTOR_DEF_NATIVE_METHOD(jboolean, C, a, jobject hookMethod, jclass hooker,
                          jint priority, jobject callback) {
     bool newHook = false;
 
@@ -349,7 +349,7 @@ VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, hookMethod, jobject hookMethod, j
     if (newHook) {
         auto init = env->GetMethodID(hooker, "<init>", "(Ljava/lang/reflect/Executable;)V");
         auto callback_method = env->ToReflectedMethod(
-            hooker, env->GetMethodID(hooker, "callback", "([Ljava/lang/Object;)Ljava/lang/Object;"),
+            hooker, env->GetMethodID(hooker, "a", "([Ljava/lang/Object;)Ljava/lang/Object;"),
             false);
         auto hooker_object = env->NewObject(hooker, init, hookMethod);
         // Use lsplant to replace the target method with our trampoline.
@@ -373,7 +373,7 @@ VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, hookMethod, jobject hookMethod, j
 /**
  * @brief JNI method to remove a previously installed hook callback.
  */
-VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, unhookMethod, jobject hookMethod,
+VECTOR_DEF_NATIVE_METHOD(jboolean, C, b, jobject hookMethod,
                          jobject callback) {
     auto target = env->FromReflectedMethod(hookMethod);
     HookItem *hook_item = nullptr;
@@ -418,7 +418,7 @@ VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, unhookMethod, jobject hookMethod,
  *
  * @return JNI_TRUE when oldCallback was found and replaced.
  */
-VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, replaceCallback, jobject hookMethod,
+VECTOR_DEF_NATIVE_METHOD(jboolean, C, c, jobject hookMethod,
                          jobject oldCallback, jobject newCallback, jint newPriority) {
     auto target = env->FromReflectedMethod(hookMethod);
     HookItem *hook_item = nullptr;
@@ -457,7 +457,7 @@ VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, replaceCallback, jobject hookMeth
  * @brief JNI method to request de-optimization of a method.
  * This can be necessary for some types of hooks to work correctly on JIT-compiled methods.
  */
-VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, deoptimizeMethod, jobject hookMethod) {
+VECTOR_DEF_NATIVE_METHOD(jboolean, C, d, jobject hookMethod) {
     return lsplant::Deoptimize(env, hookMethod);
 }
 
@@ -475,7 +475,7 @@ VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, deoptimizeMethod, jobject hookMet
  * where ART does run an access check, and the second reports it as a null return the caller cannot
  * tell from a method that returned null. Neither is reachable from the trampoline.
  */
-VECTOR_DEF_NATIVE_METHOD(jobject, HookBridge, invokeOriginalMethod, jobject hookMethod,
+VECTOR_DEF_NATIVE_METHOD(jobject, C, f, jobject hookMethod,
                          jobject thiz, jobjectArray args) {
     auto target = env->FromReflectedMethod(hookMethod);
     HookItem *hook_item = nullptr;
@@ -500,7 +500,7 @@ VECTOR_DEF_NATIVE_METHOD(jobject, HookBridge, invokeOriginalMethod, jobject hook
  * Constructor#newInstance reports that as InstantiationException, which is what CtorInvoker
  * documents and what this method has always declared.
  */
-VECTOR_DEF_NATIVE_METHOD(jobject, HookBridge, allocateObject, jclass cls) {
+VECTOR_DEF_NATIVE_METHOD(jobject, C, e, jclass cls) {
     static jclass cls_Class = (jclass)env->NewGlobalRef(env->FindClass("java/lang/Class"));
     static auto *const is_interface = env->GetMethodID(cls_Class, "isInterface", "()Z");
     static auto *const is_array = env->GetMethodID(cls_Class, "isArray", "()Z");
@@ -536,7 +536,7 @@ VECTOR_DEF_NATIVE_METHOD(jobject, HookBridge, allocateObject, jclass cls) {
  * It also performs no argument or receiver check, and a violation is not reported but executed, so
  * everything reflection would refuse is refused here first.
  */
-VECTOR_DEF_NATIVE_METHOD(jobject, HookBridge, invokeOriginal, jobject executable, jcharArray shorty,
+VECTOR_DEF_NATIVE_METHOD(jobject, C, g, jobject executable, jcharArray shorty,
                          jobjectArray parameter_types, jclass declaring_class, jboolean is_static,
                          jboolean non_virtual, jobject thiz, jobjectArray args) {
     static jclass cls_ITE =
@@ -744,14 +744,14 @@ VECTOR_DEF_NATIVE_METHOD(jobject, HookBridge, invokeOriginal, jobject executable
 /**
  * @brief JNI wrapper around IsInstanceOf.
  */
-VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, instanceOf, jobject object, jclass expected_class) {
+VECTOR_DEF_NATIVE_METHOD(jboolean, C, h, jobject object, jclass expected_class) {
     return env->IsInstanceOf(object, expected_class);
 }
 
 /**
  * @brief JNI wrapper to mark a DEX file loaded from memory as trusted.
  */
-VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, setTrusted, jobject cookie) {
+VECTOR_DEF_NATIVE_METHOD(jboolean, C, i, jobject cookie) {
     return lsplant::MakeDexFileTrusted(env, cookie);
 }
 
@@ -783,7 +783,7 @@ static bool IsMapped(uintptr_t addr, size_t len);
  *
  * @return JNI_TRUE when the field is no longer final.
  */
-VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, makeFieldWritable, jobject field, jint modifiers) {
+VECTOR_DEF_NATIVE_METHOD(jboolean, C, j, jobject field, jint modifiers) {
     constexpr uintptr_t kMinArtFieldAddr = 0x1000u;
     constexpr uint32_t kAccJavaFlagsMask = 0xFFFFu;
     constexpr uint32_t kAccFinal = 0x0010u;
@@ -856,7 +856,7 @@ VECTOR_DEF_NATIVE_METHOD(jboolean, HookBridge, makeFieldWritable, jobject field,
 }
 
 /** Copies the currently registered callbacks into a type-safe Java array. */
-VECTOR_DEF_NATIVE_METHOD(jobjectArray, HookBridge, callbackSnapshot, jclass callback_class,
+VECTOR_DEF_NATIVE_METHOD(jobjectArray, C, k, jclass callback_class,
                          jobject method) {
     auto target = env->FromReflectedMethod(method);
     HookItem *hook_item = nullptr;
@@ -917,7 +917,7 @@ static bool IsMapped(uintptr_t addr, size_t len) {
  * @return The static initializer as a reflected object, or nullptr if the class has none or the
  *         layout is not what this relies on.
  */
-VECTOR_DEF_NATIVE_METHOD(jobject, HookBridge, findStaticInitializer, jclass target_class,
+VECTOR_DEF_NATIVE_METHOD(jobject, C, l, jclass target_class,
                          jlongArray art_methods, jlong art_method_size) {
     const jsize count = art_methods ? env->GetArrayLength(art_methods) : 0;
     // One member is enough to anchor the run; the element size is a property of the runtime, so
@@ -984,29 +984,29 @@ VECTOR_DEF_NATIVE_METHOD(jobject, HookBridge, findStaticInitializer, jclass targ
 
 // Array of native method descriptors for JNI registration.
 static JNINativeMethod gMethods[] = {
-    VECTOR_NATIVE_METHOD(HookBridge, hookMethod,
+    VECTOR_NATIVE_METHOD(C, a,
                          "(Ljava/lang/reflect/Executable;Ljava/lang/Class;ILjava/"
                          "lang/Object;)Z"),
-    VECTOR_NATIVE_METHOD(HookBridge, unhookMethod,
+    VECTOR_NATIVE_METHOD(C, b,
                          "(Ljava/lang/reflect/Executable;Ljava/lang/Object;)Z"),
-    VECTOR_NATIVE_METHOD(HookBridge, replaceCallback,
+    VECTOR_NATIVE_METHOD(C, c,
                          "(Ljava/lang/reflect/Executable;Ljava/lang/Object;Ljava/"
                          "lang/Object;I)Z"),
-    VECTOR_NATIVE_METHOD(HookBridge, deoptimizeMethod, "(Ljava/lang/reflect/Executable;)Z"),
-    VECTOR_NATIVE_METHOD(HookBridge, invokeOriginalMethod,
+    VECTOR_NATIVE_METHOD(C, d, "(Ljava/lang/reflect/Executable;)Z"),
+    VECTOR_NATIVE_METHOD(C, f,
                          "(Ljava/lang/reflect/Executable;Ljava/lang/Object;[Ljava/"
                          "lang/Object;)Ljava/lang/Object;"),
-    VECTOR_NATIVE_METHOD(HookBridge, invokeOriginal,
+    VECTOR_NATIVE_METHOD(C, g,
                          "(Ljava/lang/reflect/Executable;[C[Ljava/lang/Class;Ljava/"
                          "lang/Class;ZZLjava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;"),
-    VECTOR_NATIVE_METHOD(HookBridge, allocateObject, "(Ljava/lang/Class;)Ljava/lang/Object;"),
-    VECTOR_NATIVE_METHOD(HookBridge, instanceOf, "(Ljava/lang/Object;Ljava/lang/Class;)Z"),
-    VECTOR_NATIVE_METHOD(HookBridge, setTrusted, "(Ljava/lang/Object;)Z"),
-    VECTOR_NATIVE_METHOD(HookBridge, makeFieldWritable, "(Ljava/lang/reflect/Field;I)Z"),
-    VECTOR_NATIVE_METHOD(HookBridge, callbackSnapshot,
+    VECTOR_NATIVE_METHOD(C, e, "(Ljava/lang/Class;)Ljava/lang/Object;"),
+    VECTOR_NATIVE_METHOD(C, h, "(Ljava/lang/Object;Ljava/lang/Class;)Z"),
+    VECTOR_NATIVE_METHOD(C, i, "(Ljava/lang/Object;)Z"),
+    VECTOR_NATIVE_METHOD(C, j, "(Ljava/lang/reflect/Field;I)Z"),
+    VECTOR_NATIVE_METHOD(C, k,
                          "(Ljava/lang/Class;Ljava/lang/reflect/"
                          "Executable;)[Ljava/lang/Object;"),
-    VECTOR_NATIVE_METHOD(HookBridge, findStaticInitializer,
+    VECTOR_NATIVE_METHOD(C, l,
                          "(Ljava/lang/Class;[JJ)Ljava/lang/reflect/Executable;"),
 };
 
@@ -1014,12 +1014,12 @@ static JNINativeMethod gMethods[] = {
  * @brief Registers all native methods with the JVM when the library is loaded.
  */
 void RegisterHookBridge(JNIEnv *env) {
-    // Cache the Method.invoke methodID for use in invokeOriginalMethod.
+    // Cache the Method.invoke methodID for use in C.f.
     jclass method = env->FindClass("java/lang/reflect/Method");
     invoke = env->GetMethodID(method, "invoke",
                               "(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;");
     env->DeleteLocalRef(method);
 
-    REGISTER_VECTOR_NATIVE_METHODS(HookBridge);
+    REGISTER_VECTOR_NATIVE_METHODS(C);
 }
-}  // namespace vector::native::jni
+}  // namespace frame::native::jni

@@ -19,7 +19,7 @@ kotlin {
 }
 
 android {
-    namespace = "org.matrix.vector.ui"
+    namespace = "org.matrix.frame.ui"
     buildFeatures { compose = true }
 }
 

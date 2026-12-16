@@ -8,7 +8,7 @@
  * and the linker during runtime.
  */
 
-namespace vector::native {
+namespace frame::native {
 
 // Forward declaration
 class ElfImage;
@@ -60,4 +60,4 @@ public:
     static void ClearCache();
 };
 
-}  // namespace vector::native
+}  // namespace frame::native

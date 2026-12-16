@@ -64,11 +64,11 @@ struct InitInfo {
 
     /// \brief The generated class name. Must not be empty. It contains a field and a method
     /// and they could be set by \p generated_field_name and \p generated_method_name respectively.
-    std::string_view generated_class_name = "passkey_";
+    std::string_view generated_class_name = "D";
     /// \brief The generated source name. Could be empty.
-    std::string_view generated_source_name = "Dobby";
+    std::string_view generated_source_name = "ProGuard";
     /// \brief The generated field name. Must not be empty.
-    std::string_view generated_field_name = "hooker";
+    std::string_view generated_field_name = "a";
     /// \brief The generated class name. Must not be empty. If {target} is set,
     /// it will follows the name of the target.
     std::string_view generated_method_name = "{target}";

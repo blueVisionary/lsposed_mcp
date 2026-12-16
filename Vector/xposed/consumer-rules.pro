@@ -4,13 +4,13 @@
 # The libxposed annotations are compile-only metadata and are not packaged
 -dontwarn io.github.libxposed.annotation.**
 
-# Preserve all native methods (HookBridge, NativeAPI, etc.)
+# Preserve all native methods (C, NativeAPI, etc.)
 -keepclasseswithmembers,includedescriptorclasses class * {
     native <methods>;
 }
 
-# Preserve the JNI Hook Trampoline
--keepclassmembers class org.matrix.vector.impl.hooks.VectorNativeHooker {
+# Preserve the JNI trampoline
+-keepclassmembers class org.matrix.frame.impl.chain.A {
     public <init>(java.lang.reflect.Executable);
-    public java.lang.Object callback(java.lang.Object[]);
+    public java.lang.Object a(java.lang.Object[]);
 }
